@@ -61,3 +61,13 @@ def test_vault_refuses_weak_kdf_parameters(tmp_path):
     vault.save(ks, weak, "frase-larga", n=2**10)  # el escritor sí puede crearlo…
     with pytest.raises(IntegrityError):
         vault.load(weak, "frase-larga")  # …pero el lector nunca acepta KDF degradado
+
+
+def test_hybrid_encapsulate_rejects_invalid_public_keys_with_typed_errors():
+    """SP 800-227 (comprobación de entradas): una clave pública inválida falla cerrada con un error del proyecto, no con un ValueError de la biblioteca."""
+    from qce.core.errors import AuthenticationFailure
+    good = hybrid.HybridKemPrivateKey.generate().public_bytes
+    with pytest.raises(AuthenticationFailure):
+        hybrid.hybrid_encapsulate(bytes(32) + good[32:])  # punto X25519 de orden pequeño (todo ceros)
+    with pytest.raises(MalformedMessage):
+        hybrid.hybrid_encapsulate(good[:32] + b"\xff" * (len(good) - 32))  # clave ML-KEM no canónica
