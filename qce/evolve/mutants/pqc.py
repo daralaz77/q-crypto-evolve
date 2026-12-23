@@ -1,4 +1,4 @@
-"""Mutantes de pqc (29). Archivos que rompen: qce/pqc/hybrid.py, qce/pqc/slhdsa.py."""
+"""Mutantes de pqc (32). Archivos que rompen: qce/pqc/hybrid.py, qce/pqc/slhdsa.py."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -31,4 +31,7 @@ MUTANTS = [
     M('lvl-kem-generate-ignores-level', 'qce/pqc/hybrid.py', (('        return cls(x25519.X25519PrivateKey.generate(), level.mlkem_private.generate(), level)', '        return cls(x25519.X25519PrivateKey.generate(), mlkem.MLKEM768PrivateKey.generate(), level)'),), 'niveles: la clave KEM generada es del nivel pedido'),
     M('lvl-encaps-uses-standard-public', 'qce/pqc/hybrid.py', (('    m_pub = level.mlkem_public.from_public_bytes(public_bytes[X_LEN:])', '    m_pub = mlkem.MLKEM768PublicKey.from_public_bytes(public_bytes[X_LEN:])'),), 'niveles: encapsular usa el ML-KEM del nivel'),
     M('lvl-verify-uses-standard-mldsa', 'qce/pqc/hybrid.py', (('        level.mldsa_public.from_public_bytes(public_bytes[32:]).verify(', '        mldsa.MLDSA65PublicKey.from_public_bytes(public_bytes[32:]).verify('),), 'niveles: verificar usa el ML-DSA del nivel'),
+    M("kem-encaps-lowest-order-ignored", "qce/pqc/hybrid.py", (('        raise AuthenticationFailure("componente X25519 inválido") from exc\n    ss_m, ct_m', '        ss_x = bytes(32)\n    ss_m, ct_m'),), "KEM híbrido: un punto X25519 de orden pequeño falla cerrado al encapsular"),
+    M("kem-encaps-lowest-order-wrong-error", "qce/pqc/hybrid.py", (('        raise AuthenticationFailure("componente X25519 inválido") from exc\n    ss_m, ct_m', '        raise ValueError("x25519") from exc\n    ss_m, ct_m'),), "KEM híbrido: el punto X25519 inválido al encapsular da un error tipado"),
+    M("kem-encaps-invalid-mlkem-wrong-error", "qce/pqc/hybrid.py", (('raise MalformedMessage("clave ML-KEM inválida") from exc', 'raise ValueError("clave ML-KEM inválida") from exc'),), "KEM híbrido: una clave ML-KEM inválida al encapsular da MalformedMessage"),
 ]

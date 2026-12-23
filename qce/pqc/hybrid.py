@@ -137,9 +137,16 @@ def hybrid_encapsulate(public_bytes: bytes, level: Level = STANDARD) -> tuple[by
     """Devuelve (secreto_compartido, texto_cifrado). El nivel lo fija quien llama; una clave de otro nivel se rechaza por su longitud."""
     if len(public_bytes) != level.kem_pk_len:
         raise MalformedMessage("clave pública KEM de longitud inválida")
+    # Comprobación de entradas (SP 800-227 §3, FIPS 203 §7.2): una clave pública inválida debe fallar con un error tipado, no con un ValueError de la biblioteca.
+    try:
+        m_pub = level.mlkem_public.from_public_bytes(public_bytes[X_LEN:])  # la biblioteca hace la comprobación de la clave de encapsulación
+    except ValueError as exc:
+        raise MalformedMessage("clave ML-KEM inválida") from exc
     eph = x25519.X25519PrivateKey.generate()
-    ss_x = eph.exchange(x25519.X25519PublicKey.from_public_bytes(public_bytes[:X_LEN]))
-    m_pub = level.mlkem_public.from_public_bytes(public_bytes[X_LEN:])
+    try:
+        ss_x = eph.exchange(x25519.X25519PublicKey.from_public_bytes(public_bytes[:X_LEN]))
+    except ValueError as exc:  # punto de orden pequeño / secreto compartido nulo (misma regla que en la desencapsulación)
+        raise AuthenticationFailure("componente X25519 inválido") from exc
     ss_m, ct_m = m_pub.encapsulate()
     ct = _raw(eph.public_key()) + ct_m
     return _combine(ss_m, ss_x, ct, public_bytes, level), ct

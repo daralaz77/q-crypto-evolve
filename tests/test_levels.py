@@ -76,9 +76,9 @@ def test_signature_round_trip_tamper_and_context_separation(level):
 
 def test_a_key_or_signature_of_the_other_level_is_refused_by_length_and_never_guessed():
     ks, kh = HybridKemPrivateKey.generate(STANDARD), HybridKemPrivateKey.generate(HIGH)
-    with pytest.raises(MalformedMessage):
+    with pytest.raises(MalformedMessage, match="longitud"):  # por la comprobación de longitud, no por el error genérico de la biblioteca
         hybrid_encapsulate(kh.public_bytes, STANDARD)
-    with pytest.raises(MalformedMessage):
+    with pytest.raises(MalformedMessage, match="longitud"):
         hybrid_encapsulate(ks.public_bytes, HIGH)
     _, ct_h = hybrid_encapsulate(kh.public_bytes, HIGH)
     with pytest.raises(MalformedMessage):
