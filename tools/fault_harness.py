@@ -45,7 +45,7 @@ def _bits(rng: random.Random, nbytes: int, samples: int) -> list[int]:
 def _check_kem(level: H.Level, rng: random.Random, samples: int, out: list[str]) -> dict[str, int]:
     sk = H.HybridKemPrivateKey.generate(level)
     ss, ct = H.hybrid_encapsulate(sk.public_bytes, level)
-    n = {"rechazos_tipados": 0, "secreto_distinto": 0}
+    n = {"rechazos_tipados": 0, "salida_distinta": 0}
     for bit in _bits(rng, len(ct), samples):
         try:
             got = sk.decapsulate(_flip(ct, bit))
@@ -57,7 +57,7 @@ def _check_kem(level: H.Level, rng: random.Random, samples: int, out: list[str])
             if got == ss:
                 out.append(f"KEM {level.name}: bit {bit} del texto cifrado dañado devolvió el secreto ORIGINAL")
             else:
-                n["secreto_distinto"] += 1
+                n["salida_distinta"] += 1
     # Semilla guardada dañada: la clave resultante no debe abrir lo cifrado a la clave original.
     # La semilla es x(32) || d(32) || z(32). `z` solo se usa para el rechazo implícito (texto cifrado inválido, FIPS 203): dañarla NO cambia el
     # resultado con un texto cifrado válido, y eso es lo correcto; por eso se prueban solo los bits de x y d
@@ -74,7 +74,7 @@ def _check_kem(level: H.Level, rng: random.Random, samples: int, out: list[str])
             if got == ss:
                 out.append(f"KEM {level.name}: bit {bit} de la semilla dañada devolvió el secreto ORIGINAL")
             else:
-                n["secreto_distinto"] += 1
+                n["salida_distinta"] += 1
     return n
 
 
@@ -147,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     print("canario: detectado (el banco distingue un verificador defectuoso)")
     for level in (H.STANDARD, H.HIGH):
         n = _check_kem(level, rng, a.samples, problems)
-        print(f"KEM {level.name}: {n['rechazos_tipados']} rechazos tipados, {n['secreto_distinto']} con secreto distinto")
+        print(f"KEM {level.name}: {n['rechazos_tipados']} rechazos tipados, {n['salida_distinta']} con secreto distinto")
         r = _check_sig(level, rng, a.samples, problems)
         print(f"firma {level.name}: {r} daños rechazados")
     if problems:
