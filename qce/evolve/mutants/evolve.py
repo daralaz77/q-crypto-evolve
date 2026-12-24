@@ -1,4 +1,4 @@
-"""Mutantes de evolve (49). Archivos que rompen: qce/evolve/ceremony.py, qce/evolve/gates.py, qce/evolve/mutation.py, qce/evolve/supply_chain.py, qce/evolve/workflow.py."""
+"""Mutantes de evolve (55). Archivos que rompen: qce/evolve/ceremony.py, qce/evolve/gates.py, qce/evolve/mutation.py, qce/evolve/supply_chain.py, qce/evolve/workflow.py."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -56,10 +56,16 @@ MUTANTS = [
     M('mut-timeout-factor-ignored', 'qce/evolve/mutation.py', (('    return max(int(floor), int(baseline_seconds * TIMEOUT_FACTOR + 0.999))', '    return int(floor)'),), 'mutación: el límite por mutante crece con la duración de la línea base'),
     M('mut-timeout-no-floor', 'qce/evolve/mutation.py', (('    return max(int(floor), int(baseline_seconds * TIMEOUT_FACTOR + 0.999))', '    return int(baseline_seconds * TIMEOUT_FACTOR + 0.999)'),), 'mutación: el límite por mutante nunca baja del mínimo del llamador'),
     M('mut-timeout-rounds-down', 'qce/evolve/mutation.py', (('int(baseline_seconds * TIMEOUT_FACTOR + 0.999)', 'int(baseline_seconds * TIMEOUT_FACTOR)'),), 'mutación: el límite escalado se redondea hacia arriba'),
-    M('mut-timeout-not-applied', 'qce/evolve/mutation.py', (('_run_one(root, m, per_mutant)', '_run_one(root, m, timeout)'),), 'mutación: cada mutante corre con el límite escalado'),
+    M('mut-timeout-not-applied', 'qce/evolve/mutation.py', (('_run_one(root, m, per_mutant, ', '_run_one(root, m, timeout, '),), 'mutación: cada mutante corre con el límite escalado'),
     M('mut-baseline-timeout-fixed', 'qce/evolve/mutation.py', (('            base = _pytest(Path(td), max(timeout, BASELINE_TIMEOUT_S))', '            base = _pytest(Path(td), timeout)'),), 'mutación: la línea base tiene un límite generoso y propio'),
     M('mut-timed-out-not-recorded', 'qce/evolve/mutation.py', (('killed, timed_out = True, True', 'killed, timed_out = True, False'),), 'mutación: un mutante que agota el tiempo queda anotado como tal'),
     M('mut-canary-timeout-as-detection', 'qce/evolve/mutation.py', (('    if canary and canary["timed_out"]:', '    if False:'),), 'mutación: un canario agotado por tiempo se explica como lentitud, no como detección'),
     M('mut-baseline-hang-bare', 'qce/evolve/mutation.py', (('        except subprocess.TimeoutExpired as exc:\n            raise RuntimeError(f"la línea base', '        except ZeroDivisionError as exc:\n            raise RuntimeError(f"la línea base'),), 'mutación: una línea base colgada se explica con un mensaje claro'),
     M('mut-g3-evidence-no-timeouts', 'qce/evolve/gates.py', (('        ev["mutation"].update({k: m.get(k) for k in ("baseline_seconds", "timeout_s", "timed_out")})', '        pass'),), 'G3: la evidencia incluye los mutantes agotados por tiempo'),
+    M('mut-killer-fast-pass-counts-as-kill', 'qce/evolve/mutation.py', (('                if rf.returncode == 1:\n                    r, fast', '                if rf.returncode in (0, 1):\n                    r, fast'),), 'mutación: una prueba cacheada que PASA sobre el mutante no lo declara detectado'),
+    M('mut-killer-fast-no-fallback', 'qce/evolve/mutation.py', (('            if r is None:  # sin caché', '            if r is None and not killer:  # sin caché'),), 'mutación: si la prueba cacheada no lo detecta, decide la batería completa'),
+    M('mut-killer-validation-off', 'qce/evolve/mutation.py', (('                killers_valid = chk.returncode == 0\n', '                killers_valid = True\n'),), 'mutación: las pruebas cacheadas deben pasar solas sobre el código sin mutar'),
+    M('mut-killer-any-node-accepted', 'qce/evolve/mutation.py', (('    return isinstance(node, str) and node.startswith("tests/") and', '    return isinstance(node, str) and'),), 'mutación: el caché solo admite identificadores de prueba dentro de tests/'),
+    M('mut-killer-dotdot-accepted', 'qce/evolve/mutation.py', ((' and ".." not in node', ''),), 'mutación: el caché no admite rutas que salgan de tests/'),
+    M('mut-killer-never-recorded', 'qce/evolve/mutation.py', (('                    found = _killer_of(r.stdout)\n', '                    found = None\n'),), 'mutación: se registra qué prueba mató a cada mutante'),
 ]
