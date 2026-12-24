@@ -1,0 +1,62 @@
+{
+  "_nota": "Registro de estándares vigilados. 'verificado' = leído en la fuente primaria en esa fecha por quien actualizó el registro. Si el estado no se verificó, va 'por_verificar' y sin fecha. Este archivo NO consulta la red: lo actualiza una persona (o una sesión de IA) tras leer la fuente.",
+  "max_dias_sin_verificar": 60,
+  "items": [
+    {
+      "id": "nist-ir-8547",
+      "tema": "Transición a poscuántico (RSA/ECDSA/DH)",
+      "estado": "FINAL: obsoletos tras 2030, prohibidos tras 2035; ML-KEM-768 como opción por defecto",
+      "verificado": "2026-12-11",
+      "fuente": "NIST IR 8547 (final)",
+      "efecto_en_qce": "Ninguno: el combinador y los niveles ya están alineados; X25519/Ed25519 son el componente transitorio"
+    },
+    {
+      "id": "nist-sp-800-227",
+      "tema": "Recomendaciones para KEM",
+      "estado": "FINAL (sept 2025): combinador aprobado = SP 800-56C sobre ambos secretos con ct, claves y separador de dominio",
+      "verificado": "2026-12-11",
+      "fuente": "NIST SP 800-227",
+      "efecto_en_qce": "Combinador revisado; hallazgo H1 (errores tipados) ya corregido"
+    },
+    {
+      "id": "xwing-draft",
+      "tema": "Híbrido X-Wing (X25519+ML-KEM-768)",
+      "estado": "Borrador -11 (sigue sin ser RFC)",
+      "verificado": "2026-12-11",
+      "fuente": "draft-connolly-cfrg-xwing-kem-11",
+      "efecto_en_qce": "Vectores del borrador -11 ya en tests/vectors; vigilar la publicación final por si cambian"
+    },
+    {
+      "id": "cfrg-hybrid-kems",
+      "tema": "Marco general de KEM híbridos",
+      "estado": "Borrador -12 (SOPORTADO: se leyó solo la primera mitad)",
+      "verificado": "2026-12-11",
+      "fuente": "draft-irtf-cfrg-hybrid-kems-12",
+      "efecto_en_qce": "Ninguno conocido"
+    },
+    {
+      "id": "hqc-fips",
+      "tema": "KEM de respaldo basado en códigos (HQC)",
+      "estado": "NIST: «FIPS coming soon» (confirma IR 8547: en desarrollo)",
+      "verificado": "2026-12-21",
+      "fuente": "NIST IR 8547 y csrc.nist.gov selected algorithms (2026-12-14)",
+      "efecto_en_qce": "Pendiente: añadir como segunda familia cuando haya FIPS final"
+    },
+    {
+      "id": "fn-dsa-fips-206",
+      "tema": "Firma FN-DSA (Falcon)",
+      "estado": "NIST: «FIPS coming soon» (no hay FIPS final; no se pudo confirmar si existe borrador público: las URL de borrador y final dieron 404)",
+      "verificado": "2026-12-21",
+      "fuente": "csrc.nist.gov PQC y 'selected algorithms' (actualizadas 2026-12-14); lectura por subagente = SOPORTADO",
+      "efecto_en_qce": "Pendiente: no añadir FN-DSA hasta que haya FIPS; mantener ML-DSA-65/87 y SLH-DSA"
+    },
+    {
+      "id": "openssl-fips-35",
+      "tema": "Módulo OpenSSL validado FIPS 140-3 con ML-KEM",
+      "estado": "Validado FIPS 140-3: #5586 (módulo 3.5.9, activo hasta 2031-11-12) y #4985 (3.1.2). NO verificado que #5586 incluya ML-KEM/ML-DSA (la página no lo dice). Entradas de otros fabricantes con OpenSSL siguen en revisión CMVP",
+      "verificado": "2026-12-21",
+      "fuente": "openssl-library.org/news/fips-cve y lista CMVP en proceso (2026-12-21); lectura por subagente = SOPORTADO",
+      "efecto_en_qce": "Cambia lo que dice docs/FIPS_140_3.md (que hablaba de 3.5.8 en revisión). Pendiente: leer el certificado #5586 en CMVP para ver si lista ML-KEM"
+    }
+  ]
+}
