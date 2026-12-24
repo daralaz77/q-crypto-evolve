@@ -82,6 +82,44 @@ def _killer_of(output: str) -> str | None:
     return mt.group(1).strip() if mt and _valid_killer(mt.group(1).strip()) else None
 
 
+def _collect(work: Path, timeout: int) -> set[str]:
+    """Las pruebas que existen en el código SIN mutar. Vacío si no se pueden listar (entonces no se usa ni se reescribe el caché)."""
+    try:
+        r = _pytest(work, timeout, ("--collect-only", "-o", "addopts="))
+    except subprocess.TimeoutExpired:
+        return set()
+    return {line for line in r.stdout.splitlines() if _valid_killer(line)} if r.returncode == 0 else set()
+
+
+def _known_id(node: str, collected: set[str]) -> str | None:
+    """`node` si existe sin mutar. Un caso parametrizado cuyo nombre cambia CON el mutante (sale de una constante del código) se reduce a su función entera; si tampoco existe, nada."""
+    if node in collected or any(c.startswith(node + "[") for c in collected):
+        return node
+    base = node.split("[", 1)[0]
+    if base != node and any(c.startswith(base + "[") for c in collected):
+        return base
+    return None
+
+
+def _usable_killers(work: Path, timeout: int, killers: dict[str, str], collected: set[str]) -> dict[str, str]:
+    """Las entradas del caché que sirven: existen y PASAN sin mutar (si no, «falla sola» no probaría nada). Cada entrada mala se descarta sola, no arrastra a las demás."""
+    usable = {name: node for name, node in ((n, _known_id(k, collected)) for n, k in killers.items()) if node}
+    for _ in range(2):  # la segunda vuelta confirma que lo que queda pasa junto
+        if not usable:
+            break
+        try:
+            chk = _pytest(work, timeout, ("--maxfail=0", *sorted(set(usable.values()))))
+        except subprocess.TimeoutExpired:
+            break
+        if chk.returncode == 0:
+            return usable
+        failed = re.findall(r"^(?:FAILED|ERROR) (\S.*?)(?: - .*)?$", chk.stdout, re.M)
+        if chk.returncode != 1 or not failed:
+            break
+        usable = {name: node for name, node in usable.items() if not any(f == node or f.startswith(node + "[") for f in failed)}
+    return {}
+
+
 def _run_one(root: Path, m: Mutant, timeout: int, killer: str | None = None) -> dict:
     with tempfile.TemporaryDirectory() as td:
         work = Path(td)
@@ -118,6 +156,7 @@ def run_mutants(root: Path, only: list[str] | None = None, timeout: int = 120) -
     t0 = _clock()
     killers = load_killers(root)
     killers_valid: bool | None = None
+    discarded = 0
     # La línea base DEBE ser verde en el sandbox; si no, "todo mutante muere" sería un falso positivo (hallazgo 1 de la auditoría).
     with tempfile.TemporaryDirectory() as td:
         _sandbox(root, Path(td))
@@ -129,14 +168,11 @@ def run_mutants(root: Path, only: list[str] | None = None, timeout: int = 120) -
         baseline_seconds = _clock() - tb
         if base.returncode != 0:
             raise RuntimeError("línea base del sandbox NO es verde; la mutación no es válida:\n" + (base.stdout + base.stderr)[-500:])
-        if killers:  # las pruebas cacheadas deben pasar SOLAS sobre el código sin mutar; si no, «falla sola» no probaría nada y se descarta el caché entero
-            try:
-                chk = _pytest(Path(td), max(timeout, BASELINE_TIMEOUT_S), tuple(sorted(set(killers.values()))))
-                killers_valid = chk.returncode == 0
-            except subprocess.TimeoutExpired:
-                killers_valid = False
-            if not killers_valid:
-                killers = {}
+        collected = _collect(Path(td), max(timeout, BASELINE_TIMEOUT_S))
+        if killers:
+            loaded = len(killers)
+            killers = _usable_killers(Path(td), max(timeout, BASELINE_TIMEOUT_S), killers, collected)
+            killers_valid, discarded = bool(killers), loaded - len(killers)
     if only:
         unknown = sorted(set(only) - {m.name for m in MUTANTS})
         if unknown:
@@ -148,12 +184,15 @@ def run_mutants(root: Path, only: list[str] | None = None, timeout: int = 120) -
     per_mutant = effective_timeout(baseline_seconds, timeout)
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:  # cada mutante vive en su propio directorio temporal
         results = list(pool.map(lambda m: _run_one(root, m, per_mutant, killers.get(m.name)), todo))
-    fresh = {r["name"]: r["killer"] for r in results if r.get("killer") and not r["name"].startswith("CANARY")}
-    if fresh and any(killers.get(k) != v for k, v in fresh.items()):
-        try:
-            save_killers(root, {**load_killers(root), **fresh})
-        except OSError:
-            pass  # el caché solo acelera; no poder escribirlo no invalida el resultado
+    fresh = {r["name"]: node for r in results if r.get("killer") and not r["name"].startswith("CANARY") and (node := _known_id(r["killer"], collected))}
+    if collected:  # sin la lista de pruebas no se puede saber qué entradas sirven: el caché se deja como está
+        stored = load_killers(root)
+        merged = {**{n: k for n, k in stored.items() if _known_id(k, collected) == k}, **fresh}
+        if merged != stored:
+            try:
+                save_killers(root, merged)
+            except OSError:
+                pass  # el caché solo acelera; no poder escribirlo no invalida el resultado
     canary = next((r for r in results if r["name"].startswith("CANARY")), None)
     if canary and canary["timed_out"]:
         raise RuntimeError(f"el mutante canario (sin efecto) AGOTÓ el tiempo ({per_mutant} s; la línea base tardó {baseline_seconds:.0f} s): "
@@ -168,6 +207,6 @@ def run_mutants(root: Path, only: list[str] | None = None, timeout: int = 120) -
             "survivors": [r["name"] for r in scored if not r["killed"]],
             "declared_equivalent": [r["name"] for r in results if r["equivalent"] and not r["name"].startswith("CANARY")],
             "baseline_seconds": round(baseline_seconds, 1), "timeout_s": per_mutant,
-            "killer_first": sum(1 for r in results if r.get("fast")), "killers_valid": killers_valid,
+            "killer_first": sum(1 for r in results if r.get("fast")), "killers_valid": killers_valid, "killers_discarded": discarded,
             "timed_out": [r["name"] for r in results if r["timed_out"] and not r["name"].startswith("CANARY")],
             "seconds": round(_clock() - t0, 1), "detail": results}

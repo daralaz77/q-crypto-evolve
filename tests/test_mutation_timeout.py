@@ -46,7 +46,9 @@ class Fake:
     def clock(self):
         return self.now
 
-    def pytest(self, work, timeout):
+    def pytest(self, work, timeout, targets=()):
+        if "--collect-only" in targets:   # listar pruebas no es una ejecución: no cuenta ni gasta reloj
+            return SimpleNamespace(returncode=0, stdout="tests/test_m.py::test_f\n", stderr="")
         self.calls.append(timeout)
         if len(self.calls) == 1:
             self.now += self.baseline_s

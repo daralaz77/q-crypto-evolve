@@ -1,4 +1,4 @@
-"""Mutantes de evolve (55). Archivos que rompen: qce/evolve/ceremony.py, qce/evolve/gates.py, qce/evolve/mutation.py, qce/evolve/supply_chain.py, qce/evolve/workflow.py."""
+"""Mutantes de evolve (58). Archivos que rompen: qce/evolve/ceremony.py, qce/evolve/gates.py, qce/evolve/mutation.py, qce/evolve/supply_chain.py, qce/evolve/workflow.py."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -61,11 +61,14 @@ MUTANTS = [
     M('mut-timed-out-not-recorded', 'qce/evolve/mutation.py', (('killed, timed_out = True, True', 'killed, timed_out = True, False'),), 'mutación: un mutante que agota el tiempo queda anotado como tal'),
     M('mut-canary-timeout-as-detection', 'qce/evolve/mutation.py', (('    if canary and canary["timed_out"]:', '    if False:'),), 'mutación: un canario agotado por tiempo se explica como lentitud, no como detección'),
     M('mut-baseline-hang-bare', 'qce/evolve/mutation.py', (('        except subprocess.TimeoutExpired as exc:\n            raise RuntimeError(f"la línea base', '        except ZeroDivisionError as exc:\n            raise RuntimeError(f"la línea base'),), 'mutación: una línea base colgada se explica con un mensaje claro'),
-    M('mut-g3-evidence-no-timeouts', 'qce/evolve/gates.py', (('        ev["mutation"].update({k: m.get(k) for k in ("baseline_seconds", "timeout_s", "timed_out")})', '        pass'),), 'G3: la evidencia incluye los mutantes agotados por tiempo'),
+    M('mut-g3-evidence-no-timeouts', 'qce/evolve/gates.py', (('        ev["mutation"].update({k: m.get(k) for k in ("baseline_seconds", "timeout_s", "timed_out", "killer_first", "killers_valid", "killers_discarded")})', '        pass'),), 'G3: la evidencia incluye los mutantes agotados por tiempo'),
     M('mut-killer-fast-pass-counts-as-kill', 'qce/evolve/mutation.py', (('                if rf.returncode == 1:\n                    r, fast', '                if rf.returncode in (0, 1):\n                    r, fast'),), 'mutación: una prueba cacheada que PASA sobre el mutante no lo declara detectado'),
     M('mut-killer-fast-no-fallback', 'qce/evolve/mutation.py', (('            if r is None:  # sin caché', '            if r is None and not killer:  # sin caché'),), 'mutación: si la prueba cacheada no lo detecta, decide la batería completa'),
-    M('mut-killer-validation-off', 'qce/evolve/mutation.py', (('                killers_valid = chk.returncode == 0\n', '                killers_valid = True\n'),), 'mutación: las pruebas cacheadas deben pasar solas sobre el código sin mutar'),
+    M('mut-killer-validation-off', 'qce/evolve/mutation.py', (('        if chk.returncode == 0:\n            return usable', '        if chk.returncode in (0, 1, 4):\n            return usable'),), 'mutación: las pruebas cacheadas deben pasar solas sobre el código sin mutar'),
     M('mut-killer-any-node-accepted', 'qce/evolve/mutation.py', (('    return isinstance(node, str) and node.startswith("tests/") and', '    return isinstance(node, str) and'),), 'mutación: el caché solo admite identificadores de prueba dentro de tests/'),
     M('mut-killer-dotdot-accepted', 'qce/evolve/mutation.py', ((' and ".." not in node', ''),), 'mutación: el caché no admite rutas que salgan de tests/'),
     M('mut-killer-never-recorded', 'qce/evolve/mutation.py', (('                    found = _killer_of(r.stdout)\n', '                    found = None\n'),), 'mutación: se registra qué prueba mató a cada mutante'),
+    M('mut-killer-one-bad-drops-all', 'qce/evolve/mutation.py', (('        usable = {name: node for name, node in usable.items() if not any(', '        usable = {name: node for name, node in {}.items() if not any('),), 'mutación: una entrada mala del caché no arrastra a las demás'),
+    M('mut-killer-missing-id-kept', 'qce/evolve/mutation.py', (('        return base\n    return None\n', '        return base\n    return node\n'),), 'mutación: una prueba que no existe sin mutar no entra en el caché'),
+    M('mut-killer-mutant-only-id-recorded', 'qce/evolve/mutation.py', (('(node := _known_id(r["killer"], collected))}', '(node := r["killer"])}'),), 'mutación: no se guarda un nombre de prueba que solo exista bajo el mutante'),
 ]
