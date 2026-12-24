@@ -72,6 +72,31 @@ def test_cached_tests_that_fail_alone_on_the_unmutated_code_disable_the_whole_ca
     assert r["killed"] == 1 and r["survivors"] == [] and r["score"] == 1.0 and r["canary_ok"] is True
 
 
+def test_a_cached_test_that_does_not_exist_is_dropped_alone_and_pruned(root):
+    (root / "benchmarks").mkdir()
+    (root / mutation.KILLERS_FILE).write_text(json.dumps({"real": "tests/test_m.py::test_f", "otro": "tests/test_m.py::test_gone"}))
+    r = mutation.run_mutants(root)
+    assert r["killers_valid"] is True and r["killers_discarded"] == 1 and r["killer_first"] == 1
+    assert cache(root) == {"real": "tests/test_m.py::test_f"}
+
+
+def test_a_cached_test_that_fails_alone_is_dropped_without_dragging_the_rest(root):
+    (root / "tests" / "test_b_order.py").write_text("import qce.m as m\n\n\ndef test_set():\n    m.FLAG = True\n\n\ndef test_needs_state():\n    assert getattr(m, 'FLAG', False)\n")
+    (root / "benchmarks").mkdir()
+    (root / mutation.KILLERS_FILE).write_text(json.dumps({"real": "tests/test_m.py::test_f", "otro": "tests/test_b_order.py::test_needs_state"}))
+    r = mutation.run_mutants(root)
+    assert r["killers_valid"] is True and r["killers_discarded"] == 1 and r["killer_first"] == 1
+
+
+def test_a_case_name_that_only_exists_under_the_mutant_is_recorded_as_the_whole_test(root):
+    # El nombre del caso sale del código: sin mutar es test_p[True]; bajo el mutante, test_p[False]. Guardar ese nombre inutilizaría el caché.
+    (root / "tests" / "test_0_param.py").write_text("import pytest\n\nimport qce.m as m\n\n\n@pytest.mark.parametrize('v', [m.f(1)])\ndef test_p(v):\n    assert v\n")
+    first = mutation.run_mutants(root)
+    assert first["survivors"] == [] and cache(root) == {"real": "tests/test_0_param.py::test_p"}
+    second = mutation.run_mutants(root)
+    assert second["killer_first"] == 1 and second["killers_discarded"] == 0 and second["survivors"] == []
+
+
 def test_hostile_or_broken_cache_files_are_ignored(root):
     (root / "benchmarks").mkdir()
     path = root / mutation.KILLERS_FILE
