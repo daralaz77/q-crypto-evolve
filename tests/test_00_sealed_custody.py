@@ -88,7 +88,7 @@ def test_key_files_refuse_weak_phrases_other_kinds_and_overwriting(tmp_path):
 
 def test_the_default_derivation_cost_is_the_vault_one(tmp_path):
     keys.save_secret(tmp_path / "d", "secreto", bytes(32), PHRASE)
-    assert json.loads((tmp_path / "d").read_text())["n"] == 2**15
+    assert json.loads((tmp_path / "d").read_text())["n"] == 2**17
 
 
 def test_a_public_key_file_declares_its_algorithm(tmp_path):
@@ -454,13 +454,13 @@ def test_the_whole_ceremony_from_the_command_line(tmp_path, monkeypatch, capsys)
     assert "ya existe" in run("guardian", "enroll", *lk, "--requester", "gil.pub", "--out", "gil.secreto", ok=False).err
     run("request", "d.qsel", *sp, "--key", "gil.key", "--to", "apertura.pub", "--reason", "revision legal", "--out", "s.req", "--ttl-hours", "2")
     for who in ("bea", "carla"):
-        out = run("contribute", "d.resguardo", *sp, "--key", f"{who}.key", "--request", "s.req", "--out", f"{who}.part", "--anchor", f"{who}.ancla").out
+        out = run("contribute", "d.resguardo", *sp, "--key", f"{who}.key", "--request", "s.req", "--out", f"{who}.part", "--anchor", f"{who}.ancla", "--yes").out
         assert "motivo: revision legal" in out and (tmp_path / f"{who}.diario").exists()
-    assert "YA se atendió" in run("contribute", "d.qsel", *sp, "--key", "bea.key", "--request", "s.req", "--out", "otra.part", ok=False).err
+    assert "YA se atendió" in run("contribute", "d.qsel", *sp, "--key", "bea.key", "--request", "s.req", "--out", "otra.part", "--yes", ok=False).err
     base = ["open", "d.qsel", "out.txt", *sp, "--key", "apertura.key", "bea.part", "carla.part"]
     assert "falta la ficha del candado: plazo" in run(*base, ok=False).err
     run("prove", "d.qsel", *sp, "--request", "s.req", "--secret", "gil.secreto", "--out", "s.prueba")
-    release = ["guardian", "release", "d.resguardo", *sp, *lk, "--request", "s.req", "--proof", "s.prueba", "--out", "d.ficha"]
+    release = ["guardian", "release", "d.resguardo", *sp, *lk, "--request", "s.req", "--proof", "s.prueba", "--out", "d.ficha", "--yes"]
     pin = run("guardian", "head", *lk).out.strip()
     out = run(*release, "--pin", pin)
     master = keys.load_secret(tmp_path / "plazo.candado", "candado", PHRASE)[1]

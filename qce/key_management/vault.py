@@ -20,11 +20,12 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from ..core.atomic import atomic_write
 from ..core.errors import AuthenticationFailure, IntegrityError
+from ..core.passphrase import forms, normalize
 from .keystore import KeyRecord, KeyStore, Purpose, State
 
 MAGIC = b"QCEV"
 VERSION = 1
-SCRYPT_N = 2**15
+SCRYPT_N = 2**17
 
 
 class EpochAnchor:
@@ -91,7 +92,7 @@ def save(store: KeyStore, path: str | Path, passphrase: str, n: int = SCRYPT_N) 
         "created": r.created, "not_after": r.not_after, "generation": r.generation,
         "secret": r.secret.hex() if r.secret is not None else None,
     } for r in (store.info(k) for k in store.all_ids())]).encode()
-    blob = header + ChaCha20Poly1305(_kdf(passphrase.encode(), salt, n)).encrypt(nonce, payload, header)
+    blob = header + ChaCha20Poly1305(_kdf(normalize(passphrase).encode(), salt, n)).encrypt(nonce, payload, header)
     atomic_write(path, blob, prefix=".vault-")
 
 
@@ -104,10 +105,15 @@ def load(path: str | Path, passphrase: str, min_epoch: int = 0, **store_kwargs) 
     if version != VERSION or n < 2**14 or n > 2**17 or n & (n - 1):  # no degradable ni inflable (DoS) antes de autenticar
         raise IntegrityError("versión o parámetros KDF no admitidos")
     salt, nonce, header = data[17:33], data[33:45], data[:45]
-    try:
-        payload = ChaCha20Poly1305(_kdf(passphrase.encode(), salt, n)).decrypt(nonce, data[45:], header)
-    except (InvalidTag, ValueError) as exc:
-        raise AuthenticationFailure("frase incorrecta o vault manipulado") from exc
+    payload, failure = None, None
+    for form in forms(passphrase):
+        try:
+            payload = ChaCha20Poly1305(_kdf(form.encode(), salt, n)).decrypt(nonce, data[45:], header)
+            break
+        except (InvalidTag, ValueError) as exc:
+            failure = exc
+    if payload is None:
+        raise AuthenticationFailure("frase incorrecta o vault manipulado") from failure
     if epoch < min_epoch:
         raise IntegrityError(f"restauración de estado antiguo (epoch {epoch} < {min_epoch})")
     store = KeyStore(**store_kwargs)

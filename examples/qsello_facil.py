@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from qce.core.atomic import atomic_write  # noqa: E402
 from qce.core.errors import AuthenticationFailure, QCEError  # noqa: E402
+from qce.core.passphrase import normalize  # noqa: E402
 from qce.pqc.hybrid import LEVELS, HybridSigPrivateKey  # noqa: E402
 from qce.sealed import envelope, keys  # noqa: E402
 
@@ -59,7 +60,7 @@ def create_box(root: Path, name: object, document: bytes, filename: str | None, 
     if not isinstance(guardians, list) or len(guardians) != GUARDIANS or not all(isinstance(g, dict) for g in guardians):
         raise Friendly("Hacen falta 3 personas guardianas.")
     names = [_label(g.get("name"), "Nombre de la persona") for g in guardians]
-    words = [g.get("password") for g in guardians]
+    words = [normalize(w) if isinstance(w := g.get("password"), str) else w for g in guardians]  # la misma frase en otra forma Unicode es la misma
     if len({n.casefold() for n in names}) != GUARDIANS:
         raise Friendly("Cada persona necesita un nombre distinto.")
     if not all(isinstance(w, str) and len(w) >= keys.MIN_PASSPHRASE for w in words):
