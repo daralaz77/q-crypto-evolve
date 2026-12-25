@@ -20,9 +20,10 @@ import secrets
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -111,18 +112,37 @@ def _box_dir(root: Path, box: object) -> Path:
     raise Friendly("No encuentro esa caja.")
 
 
-def list_boxes(root: Path) -> list[dict]:
-    found = []
+def _meta(path: Path) -> dict:
+    """La ficha de una caja, comprobada: si no tiene la forma esperada es una caja dañada (ValueError)."""
+    meta = json.loads((path / "caja.json").read_text(encoding="utf-8"))
+    if not (isinstance(meta, dict) and isinstance(meta.get("name"), str) and isinstance(meta.get("created"), str)
+            and isinstance(meta.get("guardians"), list) and len(meta["guardians"]) == GUARDIANS and all(isinstance(n, str) for n in meta["guardians"])
+            and (meta.get("filename") is None or isinstance(meta["filename"], str))):
+        raise ValueError("ficha de caja dañada")
+    return meta
+
+
+def scan_boxes(root: Path) -> tuple[list[dict], list[str]]:
+    """(cajas que se pueden usar, identificadores de las dañadas). Una dañada nunca oculta a las demás."""
+    found, damaged = [], []
     for path in _box_dirs(root):
-        meta = json.loads((path / "caja.json").read_text(encoding="utf-8"))
+        try:
+            meta = _meta(path)
+        except (OSError, ValueError, RecursionError):
+            damaged.append(path.name)
+            continue
         found.append({"id": path.name, "name": meta["name"], "guardians": meta["guardians"], "created": meta["created"]})
-    return found
+    return found, damaged
+
+
+def list_boxes(root: Path) -> list[dict]:
+    return scan_boxes(root)[0]
 
 
 def open_box(root: Path, box: object, people: object, reason: object) -> dict:
     """Intenta abrir con las contraseñas dadas. Con menos de 2 personas es la BIBLIOTECA quien se niega, no un `if` de esta app."""
     path = _box_dir(root, box)
-    meta = json.loads((path / "caja.json").read_text(encoding="utf-8"))
+    meta = _meta(path)
     reason = _label(reason, "Motivo", 200)
     if not isinstance(people, list) or not people or not all(isinstance(p, dict) for p in people):
         raise Friendly("Escribe la contraseña de al menos una persona.")
@@ -182,7 +202,7 @@ button:disabled{opacity:.5}.aviso{background:#fff4d6;border:1px solid #e8c56a;bo
 <button id="create">Guardar con llave</button><div id="createMsg" class="msg" role="status"></div></section>
 
 <section><h2>2. Abrir</h2>
-<label for="box">¿Qué caja?</label><select id="box"></select>
+<label for="box">¿Qué caja?</label><select id="box"></select><div id="damaged" class="msg error" role="status"></div>
 <p>Escriban su contraseña quienes estén presentes. Prueben primero con una sola persona.</p>
 <div id="openers"></div>
 <label for="reason">¿Para qué se abre?</label><input id="reason" maxlength="200" placeholder="Prueba">
@@ -211,7 +231,9 @@ function showPeople() {
   (b ? b.guardians : []).forEach((n, i) => $("openers").append(el("label", {textContent: "Contraseña de " + n}), el("input", {id: "op" + i, type: "password", autocomplete: "off"})));
 }
 async function refresh(selected) {
-  boxes = (await call("/api/list")).boxes;
+  const list = await call("/api/list");
+  boxes = list.boxes;
+  $("damaged").textContent = list.damaged.length ? "Hay cajas dañadas que no se muestran. Sus carpetas: " + list.damaged.join(", ") : "";
   $("box").replaceChildren(...boxes.map(b => el("option", {value: b.id, textContent: b.name + " (" + b.created + ")"})));
   if (selected) $("box").value = selected;
   showPeople();
@@ -256,9 +278,12 @@ refresh().catch(e => say("createMsg", "Abre la página con la dirección complet
 </script></body></html>"""
 
 
-class Server(HTTPServer):
+class Server(ThreadingHTTPServer):
+    """Un hilo por conexión: una que no envía nada (los navegadores las abren por adelantado) no detiene a las demás."""
+
     def __init__(self, root: Path, port: int = 0) -> None:
         self.root, self.token = root, secrets.token_urlsafe(24)
+        self.heavy = threading.Lock()  # sellar y abrir de uno en uno: cada frase cuesta 128 MiB
         super().__init__(("127.0.0.1", port), Handler)
 
     @property
@@ -308,18 +333,22 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise Friendly("Petición no válida.")
             if self.path == "/api/list":
-                return self._json(200, {"boxes": list_boxes(self.server.root)})
+                boxes, damaged = scan_boxes(self.server.root)
+                return self._json(200, {"boxes": boxes, "damaged": damaged})
             if self.path == "/api/create":
                 data = base64.b64decode(str(body.get("data", "")), validate=True)
                 filename = body.get("filename") if isinstance(body.get("filename"), str) else None
-                box = create_box(self.server.root, body.get("name"), data, filename, body.get("guardians"))
+                with self.server.heavy:
+                    box = create_box(self.server.root, body.get("name"), data, filename, body.get("guardians"))
                 return self._json(200, {"id": box, "folder": str(self.server.root / box)})
             if self.path == "/api/open":
-                return self._json(200, open_box(self.server.root, body.get("id"), body.get("people"), body.get("reason")))
+                with self.server.heavy:
+                    opened = open_box(self.server.root, body.get("id"), body.get("people"), body.get("reason"))
+                return self._json(200, opened)
             return self._json(404, {"error": "No existe."})
         except Friendly as exc:
             return self._json(400, {"error": str(exc)})
-        except (QCEError, OSError, ValueError, KeyError):  # sin detalles internos en la página
+        except (QCEError, OSError, ValueError, KeyError, RecursionError):  # sin detalles internos en la página
             return self._json(400, {"error": "No se pudo completar. La caja puede estar dañada."})
 
 
