@@ -857,7 +857,10 @@ class _Stream:
 
 
 def open_sealed(path: str | Path, dst: str | Path, sender_public: bytes, opener, contributions: list[bytes], lock_tokens: list[bytes] | None = None) -> dict:
-    """Abre el archivo. Las contribuciones defectuosas se informan y se descartan; si quedan suficientes, se abre igual."""
+    """Abre el archivo. Las contribuciones defectuosas se informan y se descartan; si quedan suficientes, se abre igual. Nunca sobrescribe: un destino que ya existe
+    (el propio archivo sellado, una clave…) se rechaza antes de descifrar nada."""
+    if os.path.lexists(dst):
+        raise PolicyViolation("el destino ya existe: no se sobrescribe (elige otro nombre)")
     hd, body_hash, length, cipher, report = _unlock(path, sender_public, opener, contributions, lock_tokens)
     _, chunks = _plaintext(path, hd, body_hash, length, cipher)
     with _atomic_output(Path(dst)) as fout:

@@ -47,6 +47,7 @@ class World:
 
     def open(self, f, parts, out="salida.bin", opener=None, tokens=None):
         dst = self.tmp / out
+        dst.unlink(missing_ok=True)  # cada apertura es nueva: `open_sealed` no sobrescribe
         rep = qsello.open_sealed(f, dst, self.sender.public_bytes, opener or self.opener, parts, tokens)
         return dst.read_bytes(), rep
 

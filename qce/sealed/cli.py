@@ -7,6 +7,7 @@ import getpass
 import json
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 from ..core.atomic import atomic_write
@@ -26,6 +27,17 @@ def _show_on_terminal(text: str) -> None:
             tty.write(text + "\n")
     except OSError as exc:
         raise PolicyViolation("no hay terminal donde mostrar la frase: ejecuta la orden en una terminal o usa --passphrase-file") from exc
+
+
+def _ask_on_terminal(question: str) -> str:
+    """Pregunta y lee la respuesta EN LA TERMINAL (no en la entrada estándar: una tubería no puede contestar por la persona)."""
+    try:
+        with open(TERMINAL, "a", encoding="utf-8") as out, open(TERMINAL, encoding="utf-8") as tty:
+            out.write(question)
+            out.flush()
+            return tty.readline()
+    except OSError as exc:
+        raise PolicyViolation("sin terminal no se puede confirmar: ejecuta la orden en una terminal o, si YA revisaste la solicitud (show-request), usa --yes") from exc
 
 
 def _passphrase(a, path: Path, new: bool = False) -> str:
@@ -86,15 +98,27 @@ def _sender(a) -> bytes:
     return keys.load_public(a.sender_pub, keys.EMISOR)
 
 
-def _show_request(a) -> envelope.Request:
+def _show_request(a) -> tuple[envelope.Request, bytes, str]:
+    """(solicitud, sus bytes, la línea mostrada). Quien después entrega algo usa ESOS bytes: no se vuelve a leer el archivo."""
     hd = envelope.read_header(a.file, _sender(a))
     blob = Path(a.request).read_bytes()
     if hd.hidden:  # la lista de solicitantes va cegada: la autorización se comprueba al entregar
         req, who = envelope.inspect_request(hd, blob), "solicitante (autorización aún sin comprobar)"
     else:
         req, who = envelope.read_request(hd, blob), "solicitante autorizado"
-    print(f"{who} {req.requester[:16]} · motivo: {req.reason} · caduca {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(req.expires))}")
-    return req
+    line = f"{who} {req.requester[:16]} · motivo: {req.reason} · caduca {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(req.expires))}"
+    print(line)
+    return req, blob, line
+
+
+def _review(a, question: str) -> bytes:
+    """Enseña la solicitud y exige un «sí» ANTES de pedir ninguna frase. Devuelve los bytes mostrados."""
+    _, blob, line = _show_request(a)
+    if not a.yes:
+        answer = _ask_on_terminal(f"{line}\n¿{question}? Escribe «si» para confirmar: ")
+        if unicodedata.normalize("NFC", answer).strip().casefold() not in ("si", "sí"):
+            raise PolicyViolation("cancelado: no se entrega nada")
+    return blob
 
 
 def _output(path: str, data: bytes, mode: int = 0o600) -> None:
@@ -171,14 +195,13 @@ def _custodian_with_memory(a, key) -> keeper.Custodian:
 
 
 def _contribute(a) -> None:
-    key = _custody_key(a, a.key)
-    _show_request(a)
-    who = _custodian_with_memory(a, key)
-    _output(a.out, who.contribute(a.file, _sender(a), Path(a.request).read_bytes()))
+    request = _review(a, "Entregas tu participación")
+    who = _custodian_with_memory(a, _custody_key(a, a.key))
+    _output(a.out, who.contribute(a.file, _sender(a), request))
 
 
 def _prove(a) -> None:
-    req = _show_request(a)
+    req = _show_request(a)[0]
     _, secret = keys.load_secret(a.secret, "secreto", _passphrase(a, Path(a.secret)))
     _output(a.out, keeper.prove(req.ident, secret).hex().encode())
 
@@ -204,6 +227,7 @@ def _custodian(a) -> None:
 
 
 def _guardian(a) -> None:
+    request = _review(a, "Entregas la ficha del candado") if a.op == "release" else b""
     who = keeper.Keeper(_lock_from(a), a.journal, anchor=a.anchor, pinned_head=_pin(a.pin))
     if a.op == "register":
         print(f"registrado {who.register(a.file, _sender(a))}")
@@ -230,8 +254,7 @@ def _guardian(a) -> None:
         who.tick()
         print("latido anotado")
     else:
-        _show_request(a)
-        token = who.release(a.file, _sender(a), Path(a.request).read_bytes(), bytes.fromhex(Path(a.proof).read_text(encoding="ascii").strip()))
+        token = who.release(a.file, _sender(a), request, bytes.fromhex(Path(a.proof).read_text(encoding="ascii").strip()))
         _output(a.out, token)
         print("la ficha es SECRETA: entrégala por un canal que no dependa de clave pública y destrúyela tras usarla")
 
@@ -286,7 +309,9 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--out", required=True), q.add_argument("--ttl-hours", type=int, default=24)
     c = command("contribute", _contribute, help_text="un custodio entrega su participación")
     about_file(c), c.add_argument("--key", required=True), c.add_argument("--request", required=True), c.add_argument("--out", required=True)
-    journal_options(c)
+    journal_options(c), c.add_argument("--yes", action="store_true", help="no preguntar: la solicitud YA se revisó con show-request")
+    sr = command("show-request", _show_request, help_text="enseña una solicitud sin entregar nada")
+    about_file(sr), sr.add_argument("--request", required=True)
     cu = sub.add_parser("custodian", help="memoria de un custodio").add_subparsers(dest="op", required=True)
     for op in ("withdraw", "tick", "head", "adopt-anchor"):
         p = command(op, _custodian, parent=cu)
@@ -304,6 +329,7 @@ def _parser() -> argparse.ArgumentParser:
             about_file(p)
         if op == "release":
             p.add_argument("--request", required=True), p.add_argument("--proof", required=True), p.add_argument("--out", required=True)
+            p.add_argument("--yes", action="store_true", help="no preguntar: la solicitud YA se revisó con show-request")
         if op in ("enroll", "revoke"):
             p.add_argument("--requester", required=True)
         if op == "enroll":

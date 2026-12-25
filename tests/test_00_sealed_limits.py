@@ -580,16 +580,17 @@ def test_rotation_and_custodian_memory_from_the_command_line(tmp_path, monkeypat
     assert (tmp_path / "g1.ancla").read_bytes() == (tmp_path / "g2.ancla").read_bytes()
     run("request", "d.qsel", *sp, "--key", "gil.key", "--to", "apertura.pub", "--reason", "rotar", "--out", "s.req")
     mem = ["--key", "bea.key", "--anchor", "bea1.ancla", "--anchor", "bea2.ancla"]
-    assert "aún sin comprobar" in run("contribute", "d.qsel", *sp, *mem, "--request", "s.req", "--out", "bea.part").out
+    yes = ["--yes"]  # sin persona delante: la solicitud es la de la propia prueba
+    assert "aún sin comprobar" in run("contribute", "d.qsel", *sp, *mem, "--request", "s.req", "--out", "bea.part", *yes).out
     run("prove", "d.qsel", *sp, "--request", "s.req", "--secret", "gil.secreto", "--out", "s.prueba")
-    run("guardian", "release", "d.qsel", *sp, *lk, "--request", "s.req", "--proof", "s.prueba", "--out", "d.ficha")
+    run("guardian", "release", "d.qsel", *sp, *lk, "--request", "s.req", "--proof", "s.prueba", "--out", "d.ficha", *yes)
     rotate = ["reseal", "d.qsel", "n.qsel", "bea.part", *sp, "--key", "apertura.key", "--token", "d.ficha", "--new-sender", "ana.key", "--opener", "gil.pub",
               "--group", "dir:1:carla.pub", "--lock", "plazo.candado"]
     assert "copias antiguas" in run(*rotate).out
     assert '"discreet": true' in run("info", "n.qsel", *sp).out
     run("seal", "doc.txt", "claro.qsel", "--sender", "ana.key", "--opener", "gil.pub", "--group", "dir:1:bea.pub")
     run("request", "claro.qsel", *sp, "--key", "gil.key", "--to", "apertura.pub", "--reason", "ocultar", "--out", "c.req")
-    assert "solicitante autorizado" in run("contribute", "claro.qsel", *sp, *mem, "--request", "c.req", "--out", "c.part").out
+    assert "solicitante autorizado" in run("contribute", "claro.qsel", *sp, *mem, "--request", "c.req", "--out", "c.part", *yes).out
     run("reseal", "claro.qsel", "oculto.qsel", "c.part", *sp, "--key", "apertura.key", "--new-sender", "ana.key", "--opener", "gil.pub", "--group", "dir:1:bea.pub",
         "--discreet")
     assert '"discreet": true' in run("info", "oculto.qsel", *sp).out
@@ -597,7 +598,7 @@ def test_rotation_and_custodian_memory_from_the_command_line(tmp_path, monkeypat
     run("custodian", "tick", *mem)
     assert run("custodian", "head", *mem).out.startswith("4:")
     run("request", "d.qsel", *sp, "--key", "gil.key", "--to", "apertura.pub", "--reason", "despues", "--out", "t.req")
-    assert "RETIRÓ" in run("contribute", "d.qsel", *sp, *mem, "--request", "t.req", "--out", "no.part", ok=False).err
+    assert "RETIRÓ" in run("contribute", "d.qsel", *sp, *mem, "--request", "t.req", "--out", "no.part", *yes, ok=False).err
     (tmp_path / "bea2.ancla").unlink()
     assert "falta el ancla" in run("custodian", "head", *mem, ok=False).err
     run("custodian", "adopt-anchor", *mem)
@@ -771,9 +772,9 @@ def test_the_command_line_drops_a_lock_only_with_the_explicit_option(tmp_path, m
     run("guardian", "register", "d.qsel", *sp, *lk)
     run("guardian", "enroll", *lk, "--requester", "gil.pub", "--out", "gil.secreto")
     run("request", "d.qsel", *sp, "--key", "gil.key", "--to", "apertura.pub", "--reason", "quitar", "--out", "s.req")
-    run("contribute", "d.qsel", *sp, "--key", "bea.key", "--request", "s.req", "--out", "bea.part")
+    run("contribute", "d.qsel", *sp, "--key", "bea.key", "--request", "s.req", "--out", "bea.part", "--yes")
     run("prove", "d.qsel", *sp, "--request", "s.req", "--secret", "gil.secreto", "--out", "s.prueba")
-    run("guardian", "release", "d.qsel", *sp, *lk, "--request", "s.req", "--proof", "s.prueba", "--out", "d.ficha")
+    run("guardian", "release", "d.qsel", *sp, *lk, "--request", "s.req", "--proof", "s.prueba", "--out", "d.ficha", "--yes")
     rotate = ["reseal", "d.qsel", "n.qsel", "bea.part", *sp, "--key", "apertura.key", "--token", "d.ficha", "--new-sender", "ana.key", "--opener", "gil.pub",
               "--group", "dir:1:bea.pub"]
     assert "MENOS candados" in run(*rotate, ok=False).err and not (tmp_path / "n.qsel").exists()

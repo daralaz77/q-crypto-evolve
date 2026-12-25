@@ -1,4 +1,4 @@
-"""Mutantes de sealed (191). Archivos que rompen: qce/sealed/."""
+"""Mutantes de sealed (202). Archivos que rompen: qce/sealed/."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -113,7 +113,7 @@ MUTANTS = [
     M('sealed-derivacion-sin-minimo', 'qce/sealed/keys.py', (('n < 2**14 or ', ''),), 'derivacion sin minimo'),
     M('sealed-derivacion-sin-maximo', 'qce/sealed/keys.py', (('or n > 2**17 ', ''),), 'derivacion sin maximo'),
     M('sealed-derivacion-no-potencia-de-dos', 'qce/sealed/keys.py', ((' or n & (n - 1):', ':'),), 'derivacion no potencia de dos'),
-    M('sealed-derivacion-por-defecto-debil', 'qce/sealed/keys.py', (('SCRYPT_N = 2**15', 'SCRYPT_N = 2**14'),), 'derivacion por defecto debil'),
+    M('sealed-derivacion-por-defecto-debil', 'qce/sealed/keys.py', (('SCRYPT_N = 2**17', 'SCRYPT_N = 2**16'),), 'derivacion por defecto debil'),
     M('sealed-tipo-de-archivo-sin-comprobar', 'qce/sealed/keys.py', (('if obj["kind"] != kind:', 'if False:'),), 'tipo de clave sin comprobar'),
     M('sealed-datos-de-clave-sin-autenticar', 'qce/sealed/keys.py', (('.encrypt(nonce, secret, _canonical(meta))', '.encrypt(nonce, secret, None)'), ('.decrypt(nonce, box, _canonical(meta))', '.decrypt(nonce, box, None)')), 'datos de clave sin autenticar'),
     M('sealed-publica-sin-algoritmo', 'qce/sealed/keys.py', ((' or d["algorithm"] != algorithm(kind, d["level"])', ''),), 'publica sin algoritmo'),
@@ -193,4 +193,15 @@ MUTANTS = [
     M('sealed-frase-por-la-salida-estandar', 'qce/sealed/cli.py', (('TERMINAL = "/dev/tty"', 'TERMINAL = "/dev/stdout"'),), 'frase por la salida estandar'),
     M('sealed-frase-sin-terminal-continua', 'qce/sealed/cli.py', (('    except OSError as exc:\n        raise PolicyViolation("no hay terminal', '    except OSError as exc:\n        return\n        raise PolicyViolation("no hay terminal'),), 'frase sin terminal continua'),
     M('sealed-frase-tambien-por-pantalla', 'qce/sealed/cli.py', (('        _show_on_terminal(f"frase de', '        print(phrase)\n        _show_on_terminal(f"frase de'),), 'frase tambien por pantalla'),
+    M('sealed-abrir-sobrescribe', 'qce/sealed/envelope.py', (('    if os.path.lexists(dst):', '    if False:'),), 'abrir sobrescribe'),
+    M('sealed-abrir-sigue-enlaces', 'qce/sealed/envelope.py', (('    if os.path.lexists(dst):', '    if os.path.exists(dst):'),), 'abrir sobre enlace roto'),
+    M('sealed-entrega-sin-confirmar', 'qce/sealed/cli.py', (('not in ("si", "sí"):', 'in ():'),), 'entrega sin confirmar'),
+    M('sealed-entrega-sin-preguntar', 'qce/sealed/cli.py', (('    if not a.yes:', '    if False:'),), 'entrega sin preguntar'),
+    M('sealed-sin-terminal-entrega', 'qce/sealed/cli.py', (('    except OSError as exc:\n        raise PolicyViolation("sin terminal', '    except OSError as exc:\n        return "si"\n        raise PolicyViolation("sin terminal'),), 'sin terminal entrega'),
+    M('sealed-se-entrega-otra-solicitud', 'qce/sealed/cli.py', (('who.contribute(a.file, _sender(a), request)', 'who.contribute(a.file, _sender(a), Path(a.request).read_bytes())'),), 'se entrega otra solicitud'),
+    M('sealed-frase-sin-normalizar', 'qce/sealed/keys.py', (('    passphrase = normalize(passphrase)\n', ''),), 'frase sin normalizar'),
+    M('sealed-frase-antigua-no-abre', 'qce/sealed/keys.py', (('for form in forms(passphrase):', 'for form in [normalize(passphrase)]:'),), 'frase antigua no abre'),
+    M('sealed-formas-sin-descompuesta', 'qce/core/passphrase.py', (('(normalize(passphrase), passphrase, unicodedata.normalize("NFD", passphrase))', '(normalize(passphrase), passphrase)'),), 'clave antigua descompuesta'),
+    M('sealed-almacen-sin-normalizar', 'qce/key_management/vault.py', (('_kdf(normalize(passphrase).encode(), salt, n)', '_kdf(passphrase.encode(), salt, n)'), ('for form in forms(passphrase):', 'for form in [passphrase]:')), 'almacen sin normalizar'),
+    M('sealed-almacen-derivacion-debil', 'qce/key_management/vault.py', (('SCRYPT_N = 2**17', 'SCRYPT_N = 2**15'),), 'derivacion del almacen debil'),
 ]

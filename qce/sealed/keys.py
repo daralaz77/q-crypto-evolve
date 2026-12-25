@@ -16,10 +16,11 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from ..core.atomic import atomic_write
 from ..core.errors import AuthenticationFailure, MalformedMessage, PolicyViolation
+from ..core.passphrase import forms, normalize
 from ..pqc.hybrid import LEVELS
 from .envelope import SUITES, _b64, _keys, _strict_json, _unb64
 
-SCRYPT_N = 2**15
+SCRYPT_N = 2**17
 MIN_PASSPHRASE = 12
 EMISOR, CUSTODIO = "emisor", "custodio"                      # tipos con clave pública
 SECRET_KINDS = (EMISOR, CUSTODIO, "candado", "parte", "secreto")
@@ -55,6 +56,7 @@ def _new_file(path: Path) -> None:
 def save_secret(path: str | Path, kind: str, secret: bytes, passphrase: str, level: str = "", extra: dict | None = None, n: int = SCRYPT_N) -> None:
     if kind not in SECRET_KINDS:
         raise PolicyViolation("tipo de secreto desconocido")
+    passphrase = normalize(passphrase)
     if len(passphrase) < MIN_PASSPHRASE:
         raise PolicyViolation(f"la frase debe tener al menos {MIN_PASSPHRASE} caracteres")
     path = Path(path)
@@ -78,10 +80,15 @@ def load_secret(path: str | Path, kind: str, passphrase: str) -> tuple[dict, byt
     salt, nonce = _unb64(obj["salt"], 16), _unb64(obj["nonce"], 12)
     try:
         box = _unb64(obj["box"], (len(obj["box"]) // 4) * 3 - obj["box"][-2:].count("="))
-        secret = ChaCha20Poly1305(_kdf(passphrase, salt, n)).decrypt(nonce, box, _canonical(meta))
-    except (InvalidTag, ValueError) as exc:
+    except ValueError as exc:
         raise AuthenticationFailure("frase incorrecta o archivo de clave manipulado") from exc
-    return meta, secret
+    failure: Exception | None = None
+    for form in forms(passphrase):
+        try:
+            return meta, ChaCha20Poly1305(_kdf(form, salt, n)).decrypt(nonce, box, _canonical(meta))
+        except (InvalidTag, ValueError) as exc:
+            failure = exc
+    raise AuthenticationFailure("frase incorrecta o archivo de clave manipulado") from failure
 
 
 def save_public(path: str | Path, kind: str, level: str, public: bytes) -> None:

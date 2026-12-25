@@ -40,6 +40,12 @@ python -m qce.sealed open informe.qsel informe-abierto.pdf --sender-pub ana.pub 
 ```
 La ficha y el secreto del solicitante se entregan por canales que **no dependan de clave pública**.
 
+**Antes de entregar, se pregunta.** `contribute` y `guardian release` enseñan quién pide y por qué, y esperan un «si» escrito en la terminal **antes de pedir ninguna frase**; cualquier otra respuesta cancela sin entregar ni anotar nada. Lo que se atiende es exactamente lo que se enseñó. Para mirar sin entregar: `show-request informe.resguardo --sender-pub ana.pub --request solicitud.req`. Sin terminal, la orden se niega; un guion que ya haya revisado la solicitud usa `--yes`.
+
+`open` **no sobrescribe**: si el destino ya existe (el propio archivo sellado, una clave…), se niega.
+
+Las frases con tildes o «ñ» abren aunque el teclado o el equipo las codifique de otra forma Unicode (se normalizan a NFC). Las claves nuevas usan scrypt con `n = 2^17` (128 MiB; unas décimas de segundo por frase); las creadas antes siguen abriendo.
+
 ## Rotación y revocación
 Quitar a un custodio (o cambiar solicitantes, umbrales o candados) es volver a sellar **y retirar el archivo anterior**:
 ```bash
