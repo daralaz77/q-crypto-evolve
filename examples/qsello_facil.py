@@ -97,18 +97,24 @@ def create_box(root: Path, name: object, document: bytes, filename: str | None, 
     return box
 
 
+def _box_dirs(root: Path) -> list[Path]:
+    paths = root.glob("*/caja.json") if root.is_dir() else []
+    return sorted((p.parent for p in paths if BOX_ID.fullmatch(p.parent.name)), reverse=True)
+
+
 def _box_dir(root: Path, box: object) -> Path:
-    if not isinstance(box, str) or not BOX_ID.fullmatch(box) or not (root / box / "caja.json").is_file():
-        raise Friendly("No encuentro esa caja.")
-    return root / box
+    # La ruta sale del listado de la carpeta, nunca del texto que manda la página: el identificador solo sirve para elegir.
+    for path in _box_dirs(root):
+        if path.name == box:
+            return path
+    raise Friendly("No encuentro esa caja.")
 
 
 def list_boxes(root: Path) -> list[dict]:
     found = []
-    for path in sorted(root.glob("*/caja.json"), reverse=True) if root.is_dir() else []:
-        if BOX_ID.fullmatch(path.parent.name):
-            meta = json.loads(path.read_text(encoding="utf-8"))
-            found.append({"id": path.parent.name, "name": meta["name"], "guardians": meta["guardians"], "created": meta["created"]})
+    for path in _box_dirs(root):
+        meta = json.loads((path / "caja.json").read_text(encoding="utf-8"))
+        found.append({"id": path.name, "name": meta["name"], "guardians": meta["guardians"], "created": meta["created"]})
     return found
 
 
