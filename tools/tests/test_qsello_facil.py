@@ -4,7 +4,12 @@ import http.client
 import importlib.util
 import json
 import secrets
+import shutil
+import socket
 import threading
+import time
+import unicodedata
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -94,7 +99,7 @@ def test_the_local_page_needs_the_token_and_its_own_host_name(tmp_path):
         assert post("/api/list", {}, token="otra")[0] == 403
         assert post("/api/list", {}, token="")[0] == 403
         assert post("/api/list", {}, host="malo.example")[0] == 403
-        assert post("/api/list", {}) == (200, {"boxes": []})
+        assert post("/api/list", {}) == (200, {"boxes": [], "damaged": []})
         crew = people()
         status, made = post("/api/create", {"name": "Web", "data": base64.b64encode(DOCUMENT).decode(), "filename": "../../n.txt", "guardians": crew})
         assert status == 200
@@ -104,3 +109,39 @@ def test_the_local_page_needs_the_token_and_its_own_host_name(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize("content", [b"{", b"[]", b"\xff", b'{"name": "x"}', b'{"name": "x", "created": "y", "guardians": ["a", "b"]}', b"[" * 100_000])
+def test_a_damaged_box_hides_neither_the_others_nor_itself(box, tmp_path, content):
+    root, _, good = box
+    shutil.copytree(root / good, tmp_path / good)
+    broken = tmp_path / "20200101-000000-abcdef"
+    broken.mkdir()
+    (broken / "caja.json").write_bytes(content)
+    found, damaged = app.scan_boxes(tmp_path)
+    assert [b["id"] for b in found] == [good] and damaged == [broken.name]
+    with pytest.raises((ValueError, RecursionError)):  # la página lo traduce a «la caja puede estar dañada»
+        app.open_box(tmp_path, broken.name, [], "prueba")
+
+
+def test_a_silent_connection_does_not_freeze_the_page(tmp_path):
+    server = app.Server(tmp_path)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    idle = socket.create_connection(("127.0.0.1", server.server_port))  # los navegadores abren conexiones por adelantado
+    try:
+        time.sleep(0.2)
+        start = time.monotonic()
+        assert urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=60).status == 200
+        assert time.monotonic() - start < 10  # antes: los 30 s que tarda en caducar la conexión muda
+    finally:
+        idle.close()
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_same_phrase_written_in_two_unicode_forms_is_one_phrase(tmp_path):
+    crew = people()
+    crew[0]["password"], crew[1]["password"] = (unicodedata.normalize(form, "contraseña del camión") for form in ("NFC", "NFD"))
+    with pytest.raises(app.Friendly, match="distintas"):
+        app.create_box(tmp_path, "Familia", DOCUMENT, None, crew)
+    assert not list(tmp_path.iterdir())
