@@ -1,4 +1,4 @@
-"""Mutantes de sealed (202). Archivos que rompen: qce/sealed/."""
+"""Mutantes de sealed (206). Archivos que rompen: qce/sealed/."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -204,4 +204,8 @@ MUTANTS = [
     M('sealed-formas-sin-descompuesta', 'qce/core/passphrase.py', (('(normalize(passphrase), passphrase, unicodedata.normalize("NFD", passphrase))', '(normalize(passphrase), passphrase)'),), 'clave antigua descompuesta'),
     M('sealed-almacen-sin-normalizar', 'qce/key_management/vault.py', (('_kdf(normalize(passphrase).encode(), salt, n)', '_kdf(passphrase.encode(), salt, n)'), ('for form in forms(passphrase):', 'for form in [passphrase]:')), 'almacen sin normalizar'),
     M('sealed-almacen-derivacion-debil', 'qce/key_management/vault.py', (('SCRYPT_N = 2**17', 'SCRYPT_N = 2**15'),), 'derivacion del almacen debil'),
+    M('sealed-nivel-sin-comprobar-tipo', 'qce/sealed/envelope.py', (('not isinstance(obj["level"], str) or ', ''),), 'nivel de cabecera mal formado'),
+    M('sealed-aead-sin-comprobar-tipo', 'qce/sealed/envelope.py', (('not isinstance(obj["aead"], str) or ', ''),), 'cifrado de cabecera mal formado'),
+    M('sealed-publica-nivel-sin-comprobar-tipo', 'qce/sealed/keys.py', (('not isinstance(d["level"], str) or ', ''),), 'nivel de clave publica mal formado'),
+    M('sealed-salida-sin-asegurar-carpeta', 'qce/sealed/envelope.py', (('                fsync_dir(self.dst.parent)\n', ''),), 'lo sellado o abierto llega al disco'),
 ]

@@ -3,7 +3,7 @@
 Plataforma de ingeniería criptográfica evolutiva (skills `q-crypto-evolve` 3.0 y `q-crypto-qkd-adapters` 1.0).
 **Estado: laboratorio, sin auditoría externa. Lee `LIMITATIONS.md` antes de confiar en nada.**
 Release **v1.2** (rondas de auditoría 3 a 8, 2026-11): puertas G1–G4 en verde (1064 pruebas, 603 mutantes: 597 puntuables detectados, 5 equivalentes declarados); G5 (revisión independiente) **sigue pendiente**, así que el estado es `REVIEW_REQUIRED`. Cambios: [`docs/NOTAS_DEL_RELEASE_1_2.md`](docs/NOTAS_DEL_RELEASE_1_2.md).
-En `main` a 2026-12-25 (posterior a la v1.2): G1–G4 en verde con 1488 pruebas y 811/811 mutantes puntuables detectados; G6 firmada por la persona responsable (`release_id` `e2c4cefc0e4a90ab`); G5 pendiente.
+En `main` a 2026-12-25 (posterior a la v1.2): G1–G4 en verde con 1650 pruebas y 818/818 mutantes puntuables detectados; G6 firmada por la persona responsable (`release_id` `f48836aa8e0d4d5f`); G5 pendiente.
 
 > **Estado / Status:** laboratorio, sin revisión humana externa. *Research lab; no external human review.* **No usar en producción / Do not use in production.**
 >

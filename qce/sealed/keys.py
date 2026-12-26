@@ -100,7 +100,7 @@ def save_public(path: str | Path, kind: str, level: str, public: bytes) -> None:
 def load_public(path: str | Path, kind: str) -> bytes:
     """X-Wing y el híbrido estándar de QCE miden lo mismo: la clave declara su algoritmo para no sellar nunca un archivo imposible de abrir."""
     d = _keys(_strict_json(Path(path).read_bytes()), {"kind", "level", "algorithm", "public"})
-    if d["kind"] != kind or d["level"] not in LEVELS or d["algorithm"] != algorithm(kind, d["level"]):
+    if d["kind"] != kind or not isinstance(d["level"], str) or d["level"] not in LEVELS or d["algorithm"] != algorithm(kind, d["level"]):
         raise PolicyViolation(f"{path}: se esperaba una clave pública de tipo «{kind}» de esta versión")
     try:
         return bytes.fromhex(d["public"])

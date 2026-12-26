@@ -11,6 +11,15 @@ import tempfile
 from pathlib import Path
 
 
+def fsync_dir(directory: str | Path) -> None:
+    """Hace que un archivo recién creado o renombrado en `directory` sobreviva a un corte de corriente."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def atomic_write(path: str | Path, data: bytes, mode: int = 0o600, prefix: str | None = None) -> None:
     p = Path(path)
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=prefix or f".{p.name}-")
@@ -31,8 +40,4 @@ def atomic_write(path: str | Path, data: bytes, mode: int = 0o600, prefix: str |
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    dfd = os.open(p.parent, os.O_RDONLY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+    fsync_dir(p.parent)

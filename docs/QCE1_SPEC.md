@@ -124,7 +124,7 @@ comprueba mac_s
 - `AAD = session_id ‖ dirección ‖ aad_usuario`, con `dirección = "c"` (cliente→servidor) o `"s"` (servidor→cliente).
 - Cifrado: ChaCha20-Poly1305 o AES-256-GCM según la suite elegida.
 - Receptor: mantiene una ventana deslizante de 64; rechaza `seq` negativo, repetido o más antiguo que `máximo − 64`; **solo registra** un `seq` tras autenticar.
-- Límite: tras 2³² registros por clave el emisor se niega (hay que renegociar).
+- Límite: tras 2²⁴ registros por clave el emisor se niega (hay que renegociar). Un registro lleva como mucho 16 KiB, y RFC 8446 §5.5 da para AES-GCM unos 2^24,5 registros de ese tamaño.
 
 ## 9. Suites
 

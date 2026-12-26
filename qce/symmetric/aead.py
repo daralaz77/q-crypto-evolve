@@ -28,7 +28,7 @@ def mac(key: bytes, data: bytes) -> bytes:
 class SealingKey:
     """Una clave de sentido único. El contador solo avanza; reutilizar un nonce es imposible."""
 
-    def __init__(self, aead: str, key: bytes, nonce_prefix: bytes, max_records: int = 2**32) -> None:
+    def __init__(self, aead: str, key: bytes, nonce_prefix: bytes, max_records: int = 2**24) -> None:
         if len(key) != 32:
             raise PolicyViolation("se exigen claves de 256 bits")
         if len(nonce_prefix) != 4:

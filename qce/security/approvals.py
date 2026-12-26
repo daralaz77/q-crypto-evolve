@@ -78,7 +78,7 @@ def sign_statement(root: Path, key: HybridSigPrivateKey, role: str, signer: str,
     d = root / "reviews"
     d.mkdir(exist_ok=True)
     p = d / f"{release_id}.{role}.{hashlib.sha256(signer.encode()).hexdigest()[:16]}.{verdict}.json"  # accept y reject no se pisan
-    body = {"role": role, "signer": signer, "release_id": release_id, "verdict": verdict, "notes": notes, "signature": sig.hex()}
+    body: dict[str, object] = {"role": role, "signer": signer, "release_id": release_id, "verdict": verdict, "notes": notes, "signature": sig.hex()}
     if sequence is not None:
         body["sequence"] = sequence
     atomic_write(p, json.dumps(body, indent=2).encode(), mode=0o644)
