@@ -122,6 +122,7 @@ def kme(tmp_path):
     _, ca_key, ca = pki.issue_ca(tmp_path)
     server_cert, server_key = pki.issue_leaf(tmp_path, ca_key, ca, "kme.lab", server=True)
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.minimum_version = ssl.TLSVersion.TLSv1_3
     server.load_cert_chain(str(server_cert), str(server_key))
     server.verify_mode = ssl.CERT_REQUIRED
     server.load_verify_locations(str(tmp_path / "ca.pem"))
@@ -130,6 +131,7 @@ def kme(tmp_path):
     def post(sae, op, raw):
         cert, key = pki.issue_leaf(tmp_path, ca_key, ca, sae, server=False)
         client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client.minimum_version = ssl.TLSVersion.TLSv1_3
         client.load_verify_locations(str(tmp_path / "ca.pem"))
         client.check_hostname = False
         client.load_cert_chain(str(cert), str(key))
