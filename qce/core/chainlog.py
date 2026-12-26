@@ -90,9 +90,17 @@ def _digest(index: int, ts: float, prev: str, body: str) -> str:
     return hashlib.sha256(f"{index}|{ts!r}|{prev}|{body}".encode()).hexdigest()
 
 
+def _utf8(s: str) -> bool:
+    try:
+        s.encode()
+    except UnicodeEncodeError:  # un sustituto suelto (\ud800) es JSON válido pero no es texto
+        return False
+    return True
+
+
 def _well_formed(e: object) -> bool:
     return (isinstance(e, dict) and type(e.get("i")) is int and isinstance(e.get("ts"), (int, float)) and not isinstance(e.get("ts"), bool)
-            and all(isinstance(e.get(k), str) for k in ("prev", "body", "hash")))
+            and all(isinstance(e.get(k), str) and _utf8(e[k]) for k in ("prev", "body", "hash")))
 
 
 def _same(a: str, b: str) -> bool:
@@ -122,7 +130,7 @@ class ChainLog:
                 continue
             try:
                 entry = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise IntegrityError(f"la línea {n + 1} del registro no es JSON válido") from None
             if not _well_formed(entry):
                 raise IntegrityError(f"la línea {n + 1} del registro no es una entrada válida")

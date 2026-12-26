@@ -33,7 +33,6 @@ from ..pqc.hybrid import HybridKemPrivateKey, HybridSigPrivateKey
 from ..protocols import session as S
 
 CTX = b"QCE1/server-hello"
-LABEL_KEM = b"QCE1/hybrid-kem/X25519+ML-KEM-768"
 SERVER = "S"  # nombre simbólico del servidor fijado, como $S en el modelo
 
 

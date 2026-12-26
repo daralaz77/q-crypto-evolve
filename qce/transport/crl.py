@@ -49,7 +49,7 @@ class CrlPin:
             if not isinstance(data, dict) or not all(isinstance(k, str) and type(v) is int and v >= 0 for k, v in data.items()):
                 raise ValueError("formato")
             return data
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             raise CrlRejected("el ancla local de CRL no se puede leer: no se acepta ninguna lista a ciegas") from None
 
     def check(self, issuer: str, number: int | None) -> int:

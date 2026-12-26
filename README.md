@@ -3,7 +3,7 @@
 Plataforma de ingeniería criptográfica evolutiva (skills `q-crypto-evolve` 3.0 y `q-crypto-qkd-adapters` 1.0).
 **Estado: laboratorio, sin auditoría externa. Lee `LIMITATIONS.md` antes de confiar en nada.**
 Release **v1.2** (rondas de auditoría 3 a 8, 2026-11): puertas G1–G4 en verde (1064 pruebas, 603 mutantes: 597 puntuables detectados, 5 equivalentes declarados); G5 (revisión independiente) **sigue pendiente**, así que el estado es `REVIEW_REQUIRED`. Cambios: [`docs/NOTAS_DEL_RELEASE_1_2.md`](docs/NOTAS_DEL_RELEASE_1_2.md).
-En `main` a 2026-12-25 (posterior a la v1.2): G1–G4 en verde con 1650 pruebas y 818/818 mutantes puntuables detectados; G6 firmada por la persona responsable (`release_id` `f48836aa8e0d4d5f`); G5 pendiente.
+En `main` a 2026-12-25 (posterior a la v1.2): G1–G4 en verde con 1688 pruebas y 837/837 mutantes puntuables detectados; G6 firmada por la persona responsable (`release_id` `a897fa974d7c3f9c`); G5 pendiente.
 
 > **Estado / Status:** laboratorio, sin revisión humana externa. *Research lab; no external human review.* **No usar en producción / Do not use in production.**
 >
@@ -65,7 +65,7 @@ Sella archivos que solo se abren con un quórum de custodios y, opcionalmente, u
 
 ```bash
 cd ~/Claude/q-crypto-evolve
-.venv/bin/python -m qce test      # batería completa (1439 pruebas; ≈2 min en local, necesita abrir puertos en 127.0.0.1)
+.venv/bin/python -m qce test      # batería completa (1688 pruebas; ≈2 min en local, necesita abrir puertos en 127.0.0.1)
 .venv/bin/python -m qce scan      # malos usos, secretos, dependencias (pip-audit, con red)
 .venv/bin/python -m qce mutate    # ¿las pruebas detectan controles de seguridad rotos?
 .venv/bin/python -m qce gates     # G1–G6 completas → estado (REVIEW_REQUIRED/VERIFIED/…)
@@ -86,7 +86,7 @@ cd ~/Claude/q-crypto-evolve
 | `qce/transport/hsm_tls.py` | servidor TLS 1.3 híbrido con la clave privada en un HSM/token PKCS#11 (probado con SoftHSM): `docs/HSM.md` |
 | `qce/sealed/` | sobre con quórum, candado simétrico, guardián y custodios con diario (`docs/SEALED_ENVELOPE.md`) |
 | `qce/core/openssl_ffi.py` | carga de OpenSSL ≥ 3.5 por `ctypes` (PSK, HSM y SLH-DSA la comparten) |
-| `qce/evolve/mutants/` | los 794 mutantes como datos, un módulo por familia |
+| `qce/evolve/mutants/` | los 843 mutantes como datos, un módulo por familia |
 | `qce/security/approvals.py` | declaraciones firmadas de implementador, revisor y aprobador (G5/G6) |
 | `qce/evolve/ceremony.py` | ceremonia de firma humana G5/G6 (`python -m qce identity new|register`, `python -m qce sign`): `review/GUIA_PARA_ENVIAR.md` §5 |
 | `qce/evolve/supply_chain.py` | hashes de dependencias + SBOM CycloneDX (`python -m qce supply-chain`): `docs/SUPPLY_CHAIN.md` |

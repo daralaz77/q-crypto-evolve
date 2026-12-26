@@ -135,10 +135,6 @@ def scan_boxes(root: Path) -> tuple[list[dict], list[str]]:
     return found, damaged
 
 
-def list_boxes(root: Path) -> list[dict]:
-    return scan_boxes(root)[0]
-
-
 def open_box(root: Path, box: object, people: object, reason: object) -> dict:
     """Intenta abrir con las contraseñas dadas. Con menos de 2 personas es la BIBLIOTECA quien se niega, no un `if` de esta app."""
     path = _box_dir(root, box)

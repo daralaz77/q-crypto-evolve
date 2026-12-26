@@ -57,7 +57,6 @@ def cli_handshake(d: Path) -> dict:
     lens = {}
     for m in re.finditer(r"<<<\s+TLS 1\.3, (?:Handshake|Handshake) \[length ([0-9a-f]+)\], (\w+)", out):
         lens[m.group(2)] = lens.get(m.group(2), 0) + int(m.group(1), 16)
-    verify = re.search(r"Verification: (\w+)|Verify return code: (\d+)", out)
     return {"ok": "Verification: OK" in out or "Verify return code: 0" in out, "firma_de_par": (re.search(r"Peer signature type: (\S+)", out) or [None, None])[1],
             "grupo": (re.search(r"Negotiated TLS1.3 group: (\S+)|Server Temp Key: (\S+)", out) or [None])[0], "bytes_mensajes_servidor": lens,
             "total_bytes_mensajes_servidor": sum(lens.values())}

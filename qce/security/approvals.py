@@ -91,7 +91,7 @@ def _read(f: Path) -> dict | None:
         s = json.loads(f.read_text(encoding="utf-8"))
         if all(isinstance(s.get(k), str) for k in ("signer", "release_id", "verdict", "signature", "role")):
             return s
-    except (ValueError, OSError, AttributeError):
+    except (ValueError, OSError, AttributeError, RecursionError):
         pass
     return None
 
@@ -115,7 +115,7 @@ def _accepted(root: Path, release_id: str, role: str) -> dict[str, int | None]:
         try:
             hybrid_verify(bytes.fromhex(entry["public_key"]), _msg(role, s["signer"], release_id, "accept", seq),
                           bytes.fromhex(s["signature"]), CTX)
-        except AuthenticationFailure:
+        except (AuthenticationFailure, ValueError):  # ValueError: firma que no es hexadecimal
             continue
         out[s["signer"]] = seq
     return out
@@ -150,6 +150,6 @@ def has_valid_veto(root: Path, release_id: str, role: str) -> list[str]:
             hybrid_verify(bytes.fromhex(entry["public_key"]), _msg(role, s["signer"], release_id, "reject"),
                           bytes.fromhex(s["signature"]), CTX)
             out.append(s["signer"])
-        except AuthenticationFailure:
+        except (AuthenticationFailure, ValueError):  # ValueError: firma que no es hexadecimal
             continue
     return out

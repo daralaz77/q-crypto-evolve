@@ -24,10 +24,6 @@ def chk(c, w):
         fails.append(w)
 
 
-def spki_raw(der):                       # el SPKI DER termina con la clave pública cruda
-    return der
-
-
 def kem(alg, impl, i):
     seed = bytes(rng.randrange(256) for _ in range(64))
     pseed = bytes([seed[0] ^ 1]) + seed[1:] if INVERT else seed

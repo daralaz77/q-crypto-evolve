@@ -12,7 +12,6 @@ Imprime una línea JSON. No modifica nada del HSM: solo firma. Uso en la VM:
 """
 import argparse
 import json
-import os
 import re
 import socket
 import statistics

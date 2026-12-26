@@ -1,4 +1,4 @@
-"""Mutantes de core (22). Archivos que rompen: qce/core/chainlog.py, qce/core/encoding.py, qce/core/openssl_ffi.py, qce/core/policy.py."""
+"""Mutantes de core (24). Archivos que rompen: qce/core/chainlog.py, qce/core/encoding.py, qce/core/openssl_ffi.py, qce/core/policy.py."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -17,7 +17,7 @@ MUTANTS = [
     M('lvl-default-policy-includes-high', 'qce/core/policy.py', (('allowed_suites: tuple[str, ...] = ("QCE1-XMLKEM768-CHACHA", "QCE1-XMLKEM768-AESGCM")', 'allowed_suites: tuple[str, ...] = ("QCE1-XMLKEM768-CHACHA", "QCE1-XMLKEM768-AESGCM", "QCE1-XMLKEM1024-AESGCM")'),), 'niveles: la política por defecto no admite el nivel alto'),
     M('lvl-high-suite-marked-standard', 'qce/core/policy.py', (('"Ed25519+ML-DSA-87", "AES-256-GCM", "allowed", "high"),', '"Ed25519+ML-DSA-87", "AES-256-GCM", "allowed", "standard"),'),), 'niveles: la suite alta declara el nivel alto'),
     M('chain-torn-tail-accepted', 'qce/core/chainlog.py', (('if text and not text.endswith("\\n"):', 'if False:'),), 'la última entrada incompleta se rechaza'),
-    M('chain-json-error-uncaught', 'qce/core/chainlog.py', (('            except ValueError:\n', '            except KeyError:\n'),), 'línea no JSON = IntegrityError'),
+    M('chain-json-error-uncaught', 'qce/core/chainlog.py', (('            except (ValueError, RecursionError):\n', '            except (KeyError, RecursionError):\n'),), 'línea no JSON = IntegrityError'),
     M('chain-wellformed-off', 'qce/core/chainlog.py', (('if not _well_formed(entry):', 'if False:'),), 'entrada mal formada = IntegrityError'),
     M('chain-compare-on-str', 'qce/core/chainlog.py', (('hmac.compare_digest(a.encode(), b.encode())', 'hmac.compare_digest(a, b)'),), 'hash no ASCII = cadena rota, no TypeError'),
     M('chain-read-error-uncaught', 'qce/core/chainlog.py', (('except (OSError, UnicodeError) as e:', 'except OSError as e:'),), 'registro no UTF-8 = IntegrityError'),
@@ -35,4 +35,6 @@ MUTANTS = [
     M('guard-total-limit-unvalidated', 'qce/core/ratelimit.py', (('if max_total < 1 or', 'if'),), 'tope global positivo'),
     M('escritura-sin-asegurar-carpeta', 'qce/core/atomic.py', (('    fsync_dir(p.parent)\n', ''),), 'la escritura atomica llega al disco'),
     M('politica-limite-de-registros-laxo', 'qce/core/policy.py', (('max_records_per_key: int = 2**24', 'max_records_per_key: int = 2**32'),), 'limite de registros por clave'),
+    M('registro-anidado-sin-capturar', 'qce/core/chainlog.py', (('except (ValueError, RecursionError):\n                raise IntegrityError', 'except (ValueError):\n                raise IntegrityError'),), 'JSON demasiado anidado = IntegrityError'),
+    M('registro-sustituto-suelto-aceptado', 'qce/core/chainlog.py', ((' and _utf8(e[k]) for k', ' for k'),), 'texto no codificable = IntegrityError'),
 ]
