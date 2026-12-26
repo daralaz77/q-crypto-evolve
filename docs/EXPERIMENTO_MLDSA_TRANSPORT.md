@@ -1,6 +1,6 @@
 # Experimento: autenticación ML-DSA en el transporte TLS 1.3 de qce (rama `exp/mldsa-transport`)
 
-**Estado: experimental, solo en esta rama. NO está en `main`.** Esta rama cambia `qce/` y `tests/`, así que tiene OTRO `release_id` que el firmado en `main` (7904c2a4…): nada de lo firmado se aplica aquí, no se han repetido las puertas ni la mutación, y ninguna persona ha revisado el cambio.
+**Estado: experimental, ya fusionado en `main`** (ver `docs/RUTA_ENDURECIMIENTO.md`, punto 1.10). ECDSA P-256 sigue siendo el valor por defecto; ML-DSA se pide con `algorithm=`. Lo que sigue describe la rama `exp/mldsa-transport` tal como se probó antes de fusionarla.
 
 ## Qué cambia
 - `qce/transport/pki.py`: `issue_ca`, `issue_leaf` aceptan `algorithm` = `ecdsa-p256` (por defecto, comportamiento de siempre), `ml-dsa-65` o `ml-dsa-87`; ayudantes `new_private_key` y `signing_hash` (ML-DSA firma sin resumen previo: `algorithm=None`). `sign_csr` e `issue_crl` firman con la CA del algoritmo que sea.

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..core.chainlog import ChainLog
+from ..core.chainlog import ChainLog, body_of
 from ..core.errors import IntegrityError, QCEError
 from ..learning.ledger import Ledger, check_test_ref
 from ..recovery import release as rel
@@ -51,7 +51,10 @@ def strictest_baseline(history: ChainLog) -> dict:
     """Combina TODO el historial: el umbral vigente es el más estricto que alguna vez se registró."""
     base: dict = {}
     for e in history.entries():
-        for k, v in (json.loads(e["body"]).get("thresholds") or {}).items():
+        recorded = body_of(e).get("thresholds") or {}
+        if not isinstance(recorded, dict):  # saltarlo aflojaría el trinquete en silencio
+            raise IntegrityError("el historial guarda unos umbrales que no son un objeto")
+        for k, v in recorded.items():
             if not isinstance(v, (int, float)) or isinstance(v, bool) or v != v:
                 continue  # nunca un NaN como baseline
             if k not in base:
@@ -81,7 +84,12 @@ def validate_thresholds(th: dict) -> dict:
 
 def load_thresholds(root: Path) -> dict:
     p = root / "gates.json"
-    th = json.loads(p.read_text(encoding="utf-8")) if p.exists() else dict(DEFAULT_THRESHOLDS)
+    try:
+        th = json.loads(p.read_text(encoding="utf-8")) if p.exists() else dict(DEFAULT_THRESHOLDS)
+    except (ValueError, RecursionError, OSError) as exc:
+        raise QCEError("gates.json ilegible") from exc
+    if not isinstance(th, dict):
+        raise QCEError("gates.json debe ser un objeto JSON")
     return validate_thresholds(th)
 
 
@@ -113,7 +121,7 @@ def _g1_integrity(c: _Ctx) -> GateResult:
     if stable.exists():
         try:
             rel.verify_release(c.root, json.loads(stable.read_text(encoding="utf-8"))["release_id"])
-        except (QCEError, OSError, ValueError, KeyError) as exc:  # ValueError incluye JSON inválido; todo error del snapshot es un problema, no un pass
+        except (QCEError, OSError, ValueError, KeyError, TypeError, RecursionError) as exc:  # ValueError incluye JSON inválido; todo error del snapshot es un problema, no un pass
             problems.append(f"snapshot estable no verifica: {exc}")
     for k, v in strictest_baseline(c.history).items():  # trinquete contra el MÁS estricto jamás registrado
         lower_is_stricter = k.startswith("max_")

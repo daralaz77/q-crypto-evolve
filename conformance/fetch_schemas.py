@@ -2,8 +2,9 @@
 import hashlib
 import os
 import sys
-import urllib.request
 from pathlib import Path
+
+from download import get
 
 HERE = Path(__file__).resolve().parent
 CACHE = Path(os.environ.get("QCE_CONFORMANCE_CACHE", Path.home() / ".cache" / "qce-conformance")) / "schema"
@@ -16,7 +17,7 @@ def fetch() -> int:
         t = CACHE / name
         if t.exists() and hashlib.sha256(t.read_bytes()).hexdigest() == h:
             continue
-        data = urllib.request.urlopen(f"https://raw.githubusercontent.com/CycloneDX/specification/1.6/schema/{name}", timeout=60).read()  # noqa: S310
+        data = get(f"https://raw.githubusercontent.com/CycloneDX/specification/1.6/schema/{name}")
         if hashlib.sha256(data).hexdigest() != h:
             print("HASH DISTINTO:", name, file=sys.stderr)
             bad += 1

@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import urllib.request
@@ -143,5 +142,3 @@ def check(root: Path) -> list[str]:
     return problems
 
 
-def file_digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()

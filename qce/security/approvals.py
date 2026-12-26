@@ -16,7 +16,7 @@ import unicodedata
 from pathlib import Path
 
 from ..core.atomic import atomic_write
-from ..core.errors import AuthenticationFailure, QCEError
+from ..core.errors import AuthenticationFailure, IntegrityError, QCEError
 from ..pqc.hybrid import HybridSigPrivateKey, hybrid_verify
 
 CTX = b"QCE2/statement"
@@ -41,12 +41,26 @@ def _valid_sequence(sequence) -> bool:
     return type(sequence) is int and 1 <= sequence < 2**31  # bool es int en Python: True no es un número de secuencia
 
 
+def load_registry(root: Path) -> dict:
+    """Registro de confianza. Si falta, está vacío; si está dañado, error propio: nunca se ignora ni se reescribe encima."""
+    reg = root / "trust" / "registry.json"
+    if not reg.exists():
+        return {}
+    try:
+        data = json.loads(reg.read_text(encoding="utf-8"))
+    except (ValueError, RecursionError, OSError) as exc:
+        raise IntegrityError("el registro de confianza (trust/registry.json) no se puede leer") from exc
+    if not isinstance(data, dict) or not all(isinstance(e, dict) and isinstance(e.get("role"), str) and isinstance(e.get("public_key"), str) for e in data.values()):
+        raise IntegrityError("el registro de confianza (trust/registry.json) no tiene la forma esperada")
+    return data
+
+
 def register(root: Path, role: str, identity: str, public_bytes: bytes) -> None:
     if role not in ROLES:
         raise QCEError("rol inválido")
     reg = root / "trust" / "registry.json"
     reg.parent.mkdir(exist_ok=True)
-    data = json.loads(reg.read_text(encoding="utf-8")) if reg.exists() else {}
+    data = load_registry(root)
     identity = unicodedata.normalize("NFKC", identity).strip()
     if not identity or "/" in identity or "\\" in identity or identity.startswith("."):
         raise QCEError("identidad inválida")
@@ -91,7 +105,7 @@ def _read(f: Path) -> dict | None:
         s = json.loads(f.read_text(encoding="utf-8"))
         if all(isinstance(s.get(k), str) for k in ("signer", "release_id", "verdict", "signature", "role")):
             return s
-    except (ValueError, OSError, AttributeError):
+    except (ValueError, OSError, AttributeError, RecursionError):
         pass
     return None
 
@@ -102,7 +116,7 @@ def _accepted(root: Path, release_id: str, role: str) -> dict[str, int | None]:
     reg_p = root / "trust" / "registry.json"
     if not reg_p.exists() or has_valid_veto(root, release_id, role):
         return {}
-    reg = json.loads(reg_p.read_text(encoding="utf-8"))
+    reg = load_registry(root)
     out: dict[str, int | None] = {}
     for f in sorted((root / "reviews").glob(f"{release_id}.{role}.*.json")) if (root / "reviews").exists() else []:
         s = _read(f)
@@ -115,7 +129,7 @@ def _accepted(root: Path, release_id: str, role: str) -> dict[str, int | None]:
         try:
             hybrid_verify(bytes.fromhex(entry["public_key"]), _msg(role, s["signer"], release_id, "accept", seq),
                           bytes.fromhex(s["signature"]), CTX)
-        except AuthenticationFailure:
+        except (AuthenticationFailure, ValueError):  # ValueError: firma que no es hexadecimal
             continue
         out[s["signer"]] = seq
     return out
@@ -138,7 +152,7 @@ def has_valid_veto(root: Path, release_id: str, role: str) -> list[str]:
     reg_p = root / "trust" / "registry.json"
     if not reg_p.exists() or not (root / "reviews").exists():
         return []
-    reg, out = json.loads(reg_p.read_text(encoding="utf-8")), []
+    reg, out = load_registry(root), []
     for f in sorted((root / "reviews").glob(f"{release_id}.{role}.*.json")):
         s = _read(f)
         if s is None:
@@ -150,6 +164,6 @@ def has_valid_veto(root: Path, release_id: str, role: str) -> list[str]:
             hybrid_verify(bytes.fromhex(entry["public_key"]), _msg(role, s["signer"], release_id, "reject"),
                           bytes.fromhex(s["signature"]), CTX)
             out.append(s["signer"])
-        except AuthenticationFailure:
+        except (AuthenticationFailure, ValueError):  # ValueError: firma que no es hexadecimal
             continue
     return out

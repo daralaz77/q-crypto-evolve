@@ -90,13 +90,32 @@ def _digest(index: int, ts: float, prev: str, body: str) -> str:
     return hashlib.sha256(f"{index}|{ts!r}|{prev}|{body}".encode()).hexdigest()
 
 
+def _utf8(s: str) -> bool:
+    try:
+        s.encode()
+    except UnicodeEncodeError:  # un sustituto suelto (\ud800) es JSON válido pero no es texto
+        return False
+    return True
+
+
 def _well_formed(e: object) -> bool:
     return (isinstance(e, dict) and type(e.get("i")) is int and isinstance(e.get("ts"), (int, float)) and not isinstance(e.get("ts"), bool)
-            and all(isinstance(e.get(k), str) for k in ("prev", "body", "hash")))
+            and all(isinstance(e.get(k), str) and _utf8(e[k]) for k in ("prev", "body", "hash")))
 
 
 def _same(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())  # en bytes: compare_digest sobre str no ASCII lanza TypeError (una entrada manipulada no debe dar otra excepción)
+
+
+def body_of(entry: dict) -> dict:
+    """El cuerpo de una entrada como objeto. La cadena dice que nadie lo cambió después, no que se escribiera como objeto JSON."""
+    try:
+        body = json.loads(entry["body"])
+    except (ValueError, RecursionError):
+        raise IntegrityError("el cuerpo de una entrada del registro no es JSON válido") from None
+    if not isinstance(body, dict):
+        raise IntegrityError("el cuerpo de una entrada del registro no es un objeto")
+    return body
 
 
 class ChainLog:
@@ -122,7 +141,7 @@ class ChainLog:
                 continue
             try:
                 entry = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise IntegrityError(f"la línea {n + 1} del registro no es JSON válido") from None
             if not _well_formed(entry):
                 raise IntegrityError(f"la línea {n + 1} del registro no es una entrada válida")

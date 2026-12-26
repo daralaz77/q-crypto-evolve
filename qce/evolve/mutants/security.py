@@ -1,4 +1,4 @@
-"""Mutantes de security (7). Archivos que rompen: qce/security/approvals.py, qce/security/scanners.py."""
+"""Mutantes de security (10). Archivos que rompen: qce/security/approvals.py, qce/security/scanners.py."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -8,7 +8,7 @@ MUTANTS = [
     M("appr-casefold-off", "qce/security/approvals.py", (('if other != identity and unicodedata.normalize("NFKC", other).casefold() == identity.casefold():', 'if False:'),), "identidades sin colisión"),
     M("appr-role-change-off", "qce/security/approvals.py", (('if identity in data and data[identity]["role"] != role:', 'if False:'),), "sin cambio de rol"),
     M("appr-filename-verdict-off", "qce/security/approvals.py", (('[:16]}.{verdict}.json"', '[:16]}.json"'),), "accept no pisa reject"),
-    M("appr-junk-off", "qce/security/approvals.py", (('except (ValueError, OSError, AttributeError):', 'except OSError:'),), "ficheros basura"),
+    M("appr-junk-off", "qce/security/approvals.py", (('except (ValueError, OSError, AttributeError, RecursionError):', 'except (OSError, RecursionError):'),), "ficheros basura"),
     M("appr-seq-not-in-message", "qce/security/approvals.py", (("    if sequence is not None:\n        parts.append(sequence)", "    if False:\n        parts.append(sequence)"),), "la secuencia va dentro de la firma"),
     M("appr-seq-bool-accepted", "qce/security/approvals.py", (("return type(sequence) is int and", "return isinstance(sequence, int) and"),), "True no es una secuencia"),
     M("appr-seq-zero-accepted", "qce/security/approvals.py", (("and 1 <= sequence < 2**31", "and 0 <= sequence < 2**31"),), "secuencia desde 1"),
@@ -20,4 +20,11 @@ MUTANTS = [
     M("appr-seq-ignored-on-verify", "qce/security/approvals.py", (('_msg(role, s["signer"], release_id, "accept", seq)', '_msg(role, s["signer"], release_id, "accept")'),), "se verifica con la secuencia"),
     M("appr-seq-lost-in-result", "qce/security/approvals.py", (('        out[s["signer"]] = seq', '        out[s["signer"]] = None'),), "se devuelve la secuencia firmada"),
     M("appr-seq-wrong-role", "qce/security/approvals.py", (('return _accepted(root, release_id, "approver").get(approver)', 'return _accepted(root, release_id, "reviewer").get(approver)'),), "la secuencia es del aprobador"),
+    M('appr-basura-anidada-sin-capturar', 'qce/security/approvals.py', (('except (ValueError, OSError, AttributeError, RecursionError):', 'except (ValueError, OSError, AttributeError):'),), 'un archivo basura no rompe la verificacion'),
+    M('appr-firma-no-hex-sin-capturar', 'qce/security/approvals.py', (('"accept", seq),\n                          bytes.fromhex(s["signature"]), CTX)\n        except (AuthenticationFailure, ValueError):', '"accept", seq),\n                          bytes.fromhex(s["signature"]), CTX)\n        except AuthenticationFailure:'),), 'firma no hexadecimal no cuenta'),
+    M('appr-veto-no-hex-sin-capturar', 'qce/security/approvals.py', (('out.append(s["signer"])\n        except (AuthenticationFailure, ValueError):', 'out.append(s["signer"])\n        except AuthenticationFailure:'),), 'veto no hexadecimal no cuenta'),
+    M('appr-registro-anidado-sin-capturar', 'qce/security/approvals.py', (('except (ValueError, RecursionError, OSError) as exc:', 'except (ValueError, OSError) as exc:'),), 'registro de confianza anidado'),
+    M('appr-registro-sin-forma', 'qce/security/approvals.py', (('if not isinstance(data, dict) or not all(', 'if False and not all('),), 'registro de confianza con forma rara'),
+    M('appr-registro-sin-rol', 'qce/security/approvals.py', (('isinstance(e.get("role"), str) and ', ''),), 'registro sin rol'),
+    M('appr-registro-sin-clave', 'qce/security/approvals.py', ((' and isinstance(e.get("public_key"), str)', ''),), 'registro sin clave'),
 ]
