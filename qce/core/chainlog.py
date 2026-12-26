@@ -107,6 +107,17 @@ def _same(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())  # en bytes: compare_digest sobre str no ASCII lanza TypeError (una entrada manipulada no debe dar otra excepción)
 
 
+def body_of(entry: dict) -> dict:
+    """El cuerpo de una entrada como objeto. La cadena dice que nadie lo cambió después, no que se escribiera como objeto JSON."""
+    try:
+        body = json.loads(entry["body"])
+    except (ValueError, RecursionError):
+        raise IntegrityError("el cuerpo de una entrada del registro no es JSON válido") from None
+    if not isinstance(body, dict):
+        raise IntegrityError("el cuerpo de una entrada del registro no es un objeto")
+    return body
+
+
 class ChainLog:
     def __init__(self, path: str | Path, clock: Callable[[], float] = time.time) -> None:
         self.path = Path(path)

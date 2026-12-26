@@ -23,4 +23,8 @@ MUTANTS = [
     M('appr-basura-anidada-sin-capturar', 'qce/security/approvals.py', (('except (ValueError, OSError, AttributeError, RecursionError):', 'except (ValueError, OSError, AttributeError):'),), 'un archivo basura no rompe la verificacion'),
     M('appr-firma-no-hex-sin-capturar', 'qce/security/approvals.py', (('"accept", seq),\n                          bytes.fromhex(s["signature"]), CTX)\n        except (AuthenticationFailure, ValueError):', '"accept", seq),\n                          bytes.fromhex(s["signature"]), CTX)\n        except AuthenticationFailure:'),), 'firma no hexadecimal no cuenta'),
     M('appr-veto-no-hex-sin-capturar', 'qce/security/approvals.py', (('out.append(s["signer"])\n        except (AuthenticationFailure, ValueError):', 'out.append(s["signer"])\n        except AuthenticationFailure:'),), 'veto no hexadecimal no cuenta'),
+    M('appr-registro-anidado-sin-capturar', 'qce/security/approvals.py', (('except (ValueError, RecursionError, OSError) as exc:', 'except (ValueError, OSError) as exc:'),), 'registro de confianza anidado'),
+    M('appr-registro-sin-forma', 'qce/security/approvals.py', (('if not isinstance(data, dict) or not all(', 'if False and not all('),), 'registro de confianza con forma rara'),
+    M('appr-registro-sin-rol', 'qce/security/approvals.py', (('isinstance(e.get("role"), str) and ', ''),), 'registro sin rol'),
+    M('appr-registro-sin-clave', 'qce/security/approvals.py', ((' and isinstance(e.get("public_key"), str)', ''),), 'registro sin clave'),
 ]

@@ -13,7 +13,7 @@ from typing import Callable
 
 import re
 
-from ..core.chainlog import ChainLog
+from ..core.chainlog import ChainLog, body_of
 from ..core.errors import QCEError
 from ..pqc.hybrid import hybrid_verify
 
@@ -107,7 +107,7 @@ class Workflow:
         self.log.verify()  # el estado se reconstruye solo desde un registro íntegro
         out: dict[str, dict] = {}
         for e in self.log.entries():
-            b = json.loads(e["body"])
+            b = body_of(e)
             if b["kind"] == "create":
                 out[b["task"]["task_id"]] = b["task"]
             elif b["kind"] == "transition":
@@ -213,5 +213,5 @@ class Workflow:
                         expected_head=head)
 
     def history(self, task_id: str) -> list[str]:
-        return [b["to"] for b in (json.loads(e["body"]) for e in self.log.entries())
+        return [b["to"] for b in (body_of(e) for e in self.log.entries())
                 if b.get("task_id") == task_id and not b.get("clear_finding")]

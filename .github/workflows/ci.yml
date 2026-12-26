@@ -65,6 +65,16 @@ jobs:
       - name: Fuzzing de los lectores de datos externos
         run: .venv/bin/python tools/fuzz_readers.py
 
+      - name: Guion de Q-Sello de punta a punta
+        run: bash examples/sello_en_5_minutos.sh
+
+      # Después de las pruebas, para que estas corran en un entorno sin herramientas de más.
+      - name: Estilo y tipos (ruff y mypy)
+        run: |
+          .venv/bin/pip install --quiet --require-hashes -r requirements-ci-lint.hashes.txt
+          .venv/bin/ruff check qce tools tests conformance examples --no-cache
+          .venv/bin/mypy
+
       - name: INC-0029 (cerrado), vigilancia de la prueba de GnuTLS (x10)
         if: always()
         run: |

@@ -12,7 +12,7 @@ from qce.sealed import envelope as E, keys
 from qce.sealed.journal import Journal
 from qce.pqc.hybrid import LEVELS, HybridSigPrivateKey
 from qce.security import approvals as A
-from qce.core.chainlog import ChainLog
+from qce.core.chainlog import ChainLog, _digest
 from qce.key_management import vault as V
 
 rng = random.Random(int(os.environ.get("SEED", "1")))
@@ -154,6 +154,29 @@ for verdict in ("accept", "reject"):
     for _ in range(ROUNDS):
         f.write_bytes(blob(valid)); check(f"declaracion-{verdict}", A.valid_statements, root, rid, "approver")
     f.unlink()
+
+# el propio registro de confianza, el libro de incidentes, el historial de umbrales y gates.json
+from qce.learning.ledger import Ledger
+from qce.evolve import gates as G
+reg_file = root / "trust" / "registry.json"
+good_r = reg_file.read_bytes()
+for _ in range(ROUNDS):
+    reg_file.write_bytes(blob(good_r)); check("registro-de-confianza", A.valid_statements, root, rid, "approver")
+reg_file.write_bytes(good_r)
+for target, body, read in (("libro-de-incidentes", {"incident_id": "INC-1", "status": "abierto"}, lambda p: Ledger(p)._state()),
+                           ("historial-de-umbrales", {"thresholds": {"min_tests": 1}}, lambda p: G.strictest_baseline(ChainLog(p)))):
+    for i in range(ROUNDS // 4):
+        p = d / target / str(i)
+        ChainLog(p).append(body)
+        entry = json.loads(p.read_text(encoding="utf-8"))
+        text = blob(dumps(body)).decode("utf-8", "replace")
+        ts = entry["ts"]
+        p.write_text(json.dumps({"i": 0, "ts": ts, "prev": entry["prev"], "body": text, "hash": _digest(0, ts, entry["prev"], text)}) + "\n", encoding="utf-8")
+        check(target, read, p)
+(d / "th").mkdir()
+good_t = dumps(G.DEFAULT_THRESHOLDS)
+for _ in range(ROUNDS):
+    (d / "th" / "gates.json").write_bytes(blob(good_t)); check("umbrales", G.load_thresholds, d / "th")
 
 # respuestas de un KME hostil
 from qce.qkd import etsi014 as K

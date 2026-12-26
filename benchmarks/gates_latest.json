@@ -1,6 +1,6 @@
 {
   "version": "0.3.0-lab",
-  "release_id": "a897fa974d7c3f9c",
+  "release_id": "edfbfa1007f84620",
   "state": "REVIEW_REQUIRED",
   "gates": [
     {
@@ -13,9 +13,9 @@
     {
       "gate": "G2-FUNCIONALIDAD",
       "status": "pass",
-      "detail": "1688 pruebas superadas (incluye vectores NIST ACVP y fuzzing)",
+      "detail": "1724 pruebas superadas (incluye vectores NIST ACVP y fuzzing)",
       "evidence": {},
-      "seconds": 341.52
+      "seconds": 340.79
     },
     {
       "gate": "G3-SEGURIDAD",
@@ -25,9 +25,9 @@
         "misuse": [],
         "secrets": [],
         "mutation": {
-          "total": 843,
-          "scored": 837,
-          "killed": 837,
+          "total": 860,
+          "scored": 854,
+          "killed": 854,
           "score": 1.0,
           "survivors": [],
           "declared_equivalent": [
@@ -37,12 +37,12 @@
             "rel-path-check-off",
             "tls-config-allows-tls12"
           ],
-          "seconds": 1356.0,
+          "seconds": 1362.5,
           "canary_ok": true,
-          "baseline_seconds": 323.9,
-          "timeout_s": 1620,
+          "baseline_seconds": 323.4,
+          "timeout_s": 1617,
           "timed_out": [],
-          "killer_first": 833,
+          "killer_first": 850,
           "killers_valid": true,
           "killers_discarded": 0
         },
@@ -52,7 +52,7 @@
           "checked": 3
         }
       },
-      "seconds": 1358.32
+      "seconds": 1364.59
     },
     {
       "gate": "G4-REGRESION",
@@ -61,7 +61,7 @@
       "evidence": {
         "checked": 35
       },
-      "seconds": 47.77
+      "seconds": 47.05
     },
     {
       "gate": "G5-INDEPENDENCIA",
@@ -79,8 +79,8 @@
     }
   ],
   "metrics": {
-    "tests_passed": 1688,
-    "total_seconds": 1747.9,
+    "tests_passed": 1724,
+    "total_seconds": 1752.7,
     "incidents_total": 35,
     "incidents_resolved": 35,
     "recurring_patterns": [

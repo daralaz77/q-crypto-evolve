@@ -37,4 +37,12 @@ MUTANTS = [
     M('politica-limite-de-registros-laxo', 'qce/core/policy.py', (('max_records_per_key: int = 2**24', 'max_records_per_key: int = 2**32'),), 'limite de registros por clave'),
     M('registro-anidado-sin-capturar', 'qce/core/chainlog.py', (('except (ValueError, RecursionError):\n                raise IntegrityError', 'except (ValueError):\n                raise IntegrityError'),), 'JSON demasiado anidado = IntegrityError'),
     M('registro-sustituto-suelto-aceptado', 'qce/core/chainlog.py', ((' and _utf8(e[k]) for k', ' for k'),), 'texto no codificable = IntegrityError'),
+    M('chain-cuerpo-anidado-sin-capturar', 'qce/core/chainlog.py', (('        body = json.loads(entry["body"])\n    except (ValueError, RecursionError):', '        body = json.loads(entry["body"])\n    except ValueError:'),), 'cuerpo anidado'),
+    M('chain-cuerpo-no-objeto', 'qce/core/chainlog.py', (('if not isinstance(body, dict):', 'if False:'),), 'cuerpo que no es objeto'),
+    M('ledger-sin-identificador', 'qce/learning/ledger.py', (('if not isinstance(body.get("incident_id"), str):', 'if False:'),), 'incidente sin identificador'),
+    M('gates-umbrales-historial-no-objeto', 'qce/evolve/gates.py', (('if not isinstance(recorded, dict):', 'if False:'),), 'historial con umbrales raros'),
+    M('gates-json-anidado-sin-capturar', 'qce/evolve/gates.py', (('except (ValueError, RecursionError, OSError) as exc:', 'except (ValueError, OSError) as exc:'),), 'gates.json anidado'),
+    M('gates-json-no-objeto', 'qce/evolve/gates.py', (('if not isinstance(th, dict):', 'if False:'),), 'gates.json que no es objeto'),
+    M('gates-stable-lista-sin-capturar', 'qce/evolve/gates.py', (('KeyError, TypeError, RecursionError) as exc:  # ValueError', 'KeyError, RecursionError) as exc:  # ValueError'),), 'marcador estable que no es objeto'),
+    M('gates-stable-anidado-sin-capturar', 'qce/evolve/gates.py', (('KeyError, TypeError, RecursionError) as exc:  # ValueError', 'KeyError, TypeError) as exc:  # ValueError'),), 'marcador estable anidado'),
 ]

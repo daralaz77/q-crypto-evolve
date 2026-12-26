@@ -91,7 +91,7 @@ MUTANTS = [
     M('sealed-ancla-ausente-aceptada', 'qce/sealed/journal.py', (('elif entries and not adopting:', 'elif False:'),), 'ancla ausente aceptada'),
     M('sealed-ancla-sin-autenticar', 'qce/sealed/journal.py', (('if not ct_equal(tag, _mac(self._key, b"QSEL3/journal-anchor", count.to_bytes(8, "big"), mac)):', 'if False:'),), 'ancla sin autenticar'),
     M('sealed-ancla-no-se-escribe', 'qce/sealed/journal.py', (('                self._write_anchors(len(entries), mac, self.anchors)', '                pass'),), 'ancla no se escribe'),
-    M('sealed-ancla-numero-sin-validar', 'qce/sealed/journal.py', (('if type(count) is not int or count < 1:', 'if False:'),), 'ancla numero sin validar'),
+    M('sealed-ancla-numero-sin-validar', 'qce/sealed/journal.py', (('if type(count) is not int or not 1 <= count < 2**64:', 'if False:'),), 'ancla numero sin validar'),
     M('sealed-ancla-legible-por-otros', 'qce/sealed/journal.py', (('_canonical({"n": count, "mac": mac.hex(), "tag": tag.hex()}), 0o600)', '_canonical({"n": count, "mac": mac.hex(), "tag": tag.hex()}), 0o644)'),), 'ancla legible por otros'),
     M('sealed-reloj-sin-trinquete', 'qce/sealed/journal.py', (('if now < latest - CLOCK_SKEW:', 'if False:'),), 'reloj sin trinquete'),
     M('sealed-reloj-sin-tolerancia', 'qce/sealed/journal.py', (('if now < latest - CLOCK_SKEW:', 'if now < latest:'),), 'reloj sin tolerancia'),
@@ -210,4 +210,9 @@ MUTANTS = [
     M('sealed-salida-sin-asegurar-carpeta', 'qce/sealed/envelope.py', (('                fsync_dir(self.dst.parent)\n', ''),), 'lo sellado o abierto llega al disco'),
     M('sealed-ancla-anidada-sin-capturar', 'qce/sealed/journal.py', (('except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:', 'except (OSError, ValueError, KeyError, TypeError) as exc:'),), 'ancla del diario dañada'),
     M('sealed-diario-anidado-sin-capturar', 'qce/sealed/journal.py', (('except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:', 'except (ValueError, KeyError, TypeError, AttributeError) as exc:'),), 'entrada del diario ilegible'),
+    M('sealed-salida-se-sobrescribe', 'qce/sealed/cli.py', (('if target is not None and os.path.lexists(target):', 'if False:'),), 'una orden pisa un archivo'),
+    M('sealed-salida-enlace-colgante', 'qce/sealed/cli.py', (('os.path.lexists(target)', 'os.path.exists(target)'),), 'un enlace colgante se pisa'),
+    M('sealed-destino-de-sellado-se-sobrescribe', 'qce/sealed/cli.py', (('(a.dst if a.cmd in ("seal", "reseal") else None)', 'None'),), 'sellar pisa el destino'),
+    M('sealed-diario-sustituto-sin-capturar', 'qce/sealed/journal.py', (('                signed = _canonical(body)  # un sustituto suelto (\\ud800) es JSON válido pero no se puede codificar\n', ''), ('previous, signed)):', 'previous, _canonical(body))):')), 'sustituto suelto cierra la lectura del diario'),
+    M('sealed-ancla-cuenta-sin-tope', 'qce/sealed/journal.py', (('not 1 <= count < 2**64', 'count < 1'),), 'cuenta enorme cierra la lectura del ancla'),
 ]

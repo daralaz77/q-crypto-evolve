@@ -8,15 +8,14 @@ Reglas de aprendizaje:
 """
 from __future__ import annotations
 
-import json
 import re
 import time
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from ..core.chainlog import ChainLog
-from ..core.errors import QCEError
+from ..core.chainlog import ChainLog, body_of
+from ..core.errors import IntegrityError, QCEError
 
 LESSON_STATES = ("PROPOSED", "CONFIRMED", "REJECTED", "SUPERSEDED")
 CONFIDENCE = ("CONFIRMADA", "PROBABLE", "DESCONOCIDA")
@@ -69,7 +68,9 @@ class Ledger:
     def _state(self) -> dict[str, dict]:
         out: dict[str, dict] = {}
         for e in self.log.entries():
-            body = json.loads(e["body"])
+            body = body_of(e)
+            if not isinstance(body.get("incident_id"), str):
+                raise IntegrityError("una entrada del libro de incidentes no tiene identificador")
             out.setdefault(body["incident_id"], {}).update(body)
         return out
 

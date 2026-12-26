@@ -8,7 +8,7 @@ import types
 import pytest
 
 from qce.core.chainlog import ChainLog
-from qce.core.errors import IntegrityError, QCEError
+from qce.core.errors import IntegrityError
 from qce.key_management.vault import EpochAnchor
 from qce.pqc.hybrid import STANDARD, HybridSigPrivateKey
 from qce.qkd import etsi014_emulator
