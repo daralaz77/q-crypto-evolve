@@ -121,12 +121,12 @@ class ChainLog:
             if not line.strip():
                 continue
             try:
-                e = json.loads(line)
+                entry = json.loads(line)
             except ValueError:
                 raise IntegrityError(f"la línea {n + 1} del registro no es JSON válido") from None
-            if not _well_formed(e):
+            if not _well_formed(entry):
                 raise IntegrityError(f"la línea {n + 1} del registro no es una entrada válida")
-            out.append(e)
+            out.append(entry)
         return out
 
     def head(self) -> str:

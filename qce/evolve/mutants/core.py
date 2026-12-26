@@ -1,4 +1,4 @@
-"""Mutantes de core (20). Archivos que rompen: qce/core/chainlog.py, qce/core/encoding.py, qce/core/openssl_ffi.py, qce/core/policy.py."""
+"""Mutantes de core (22). Archivos que rompen: qce/core/chainlog.py, qce/core/encoding.py, qce/core/openssl_ffi.py, qce/core/policy.py."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -18,7 +18,7 @@ MUTANTS = [
     M('lvl-high-suite-marked-standard', 'qce/core/policy.py', (('"Ed25519+ML-DSA-87", "AES-256-GCM", "allowed", "high"),', '"Ed25519+ML-DSA-87", "AES-256-GCM", "allowed", "standard"),'),), 'niveles: la suite alta declara el nivel alto'),
     M('chain-torn-tail-accepted', 'qce/core/chainlog.py', (('if text and not text.endswith("\\n"):', 'if False:'),), 'la última entrada incompleta se rechaza'),
     M('chain-json-error-uncaught', 'qce/core/chainlog.py', (('            except ValueError:\n', '            except KeyError:\n'),), 'línea no JSON = IntegrityError'),
-    M('chain-wellformed-off', 'qce/core/chainlog.py', (('if not _well_formed(e):', 'if False:'),), 'entrada mal formada = IntegrityError'),
+    M('chain-wellformed-off', 'qce/core/chainlog.py', (('if not _well_formed(entry):', 'if False:'),), 'entrada mal formada = IntegrityError'),
     M('chain-compare-on-str', 'qce/core/chainlog.py', (('hmac.compare_digest(a.encode(), b.encode())', 'hmac.compare_digest(a, b)'),), 'hash no ASCII = cadena rota, no TypeError'),
     M('chain-read-error-uncaught', 'qce/core/chainlog.py', (('except (OSError, UnicodeError) as e:', 'except OSError as e:'),), 'registro no UTF-8 = IntegrityError'),
     M('chain-write-rollback-off', 'qce/core/chainlog.py', (('os.truncate(self.path, before)', 'pass'),), 'una escritura fallida no deja línea rota'),
@@ -33,4 +33,6 @@ MUTANTS = [
     M('guard-limits-unvalidated', 'qce/core/ratelimit.py', (('if max_total < 1 or (max_per_origin is not None and max_per_origin < 1):', 'if False:'),), 'topes positivos'),
     M('guard-per-origin-limit-unvalidated', 'qce/core/ratelimit.py', (('(max_per_origin is not None and max_per_origin < 1)', 'False'),), 'tope por origen positivo'),
     M('guard-total-limit-unvalidated', 'qce/core/ratelimit.py', (('if max_total < 1 or', 'if'),), 'tope global positivo'),
+    M('escritura-sin-asegurar-carpeta', 'qce/core/atomic.py', (('    fsync_dir(p.parent)\n', ''),), 'la escritura atomica llega al disco'),
+    M('politica-limite-de-registros-laxo', 'qce/core/policy.py', (('max_records_per_key: int = 2**24', 'max_records_per_key: int = 2**32'),), 'limite de registros por clave'),
 ]

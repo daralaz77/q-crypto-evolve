@@ -32,6 +32,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
 
+from ..core.atomic import fsync_dir
 from ..core.encoding import lp
 from ..core.errors import AuthenticationFailure, MalformedMessage, PolicyViolation
 from ..pqc.hybrid import HIGH, LEVELS, HybridKemPrivateKey, HybridSigPrivateKey, hybrid_encapsulate, hybrid_verify
@@ -300,7 +301,8 @@ def _box_len(hidden: bool) -> int:
 def _check_header(obj: dict) -> dict:
     hidden = obj.get("v") == V_HIDDEN
     _keys(obj, {"v", "level", "kem", "aead", "sid", "sender", "need", "groups", "commit", "openers", "locks"} | ({"saltcom"} if hidden else set()))
-    if type(obj["v"]) is not int or obj["v"] not in (V_LEGACY, V_OPEN, V_HIDDEN) or obj["level"] not in SUITES or obj["aead"] not in AEADS:
+    if (type(obj["v"]) is not int or obj["v"] not in (V_LEGACY, V_OPEN, V_HIDDEN) or not isinstance(obj["level"], str) or obj["level"] not in SUITES
+            or not isinstance(obj["aead"], str) or obj["aead"] not in AEADS):
         raise MalformedMessage("versión, nivel o AEAD no admitidos")
     suite = SUITES[obj["level"]]
     if obj["kem"] != suite.kem:
@@ -486,6 +488,7 @@ class _atomic_output:
             self.fh.close()
             if exc_type is None:
                 os.replace(self.tmp, self.dst)
+                fsync_dir(self.dst.parent)
         finally:
             if os.path.exists(self.tmp):
                 os.unlink(self.tmp)

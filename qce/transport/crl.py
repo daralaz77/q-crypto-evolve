@@ -102,6 +102,6 @@ def check_crl(crl_file: str | Path, ca_file: str | Path, *, min_number: int | No
 
 def _signed_by(crl: x509.CertificateRevocationList, ca: x509.Certificate) -> bool:
     try:
-        return crl.is_signature_valid(ca.public_key())
+        return crl.is_signature_valid(ca.public_key())  # type: ignore[arg-type]  # una clave que no firma lanza y cae abajo
     except Exception:  # noqa: BLE001  (cualquier fallo al verificar = firma no válida)
         return False

@@ -35,7 +35,7 @@ class Policy:
     # Orden = preferencia del servidor.
     allowed_suites: tuple[str, ...] = ("QCE1-XMLKEM768-CHACHA", "QCE1-XMLKEM768-AESGCM")
     min_key_bits_symmetric: int = 256
-    max_records_per_key: int = 2**32  # rekey mucho antes del límite de nonce de 64 bits
+    max_records_per_key: int = 2**24  # AES-GCM: ~2^24,5 registros de 16 KiB con margen (RFC 8446 §5.5); al llegar se renegocia
     replay_window: int = 64
     qber_warn: float = 0.05
     qber_abort: float = 0.11  # cota habitual de BB84 con corrección de errores y amplificación
