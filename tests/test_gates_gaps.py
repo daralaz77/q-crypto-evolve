@@ -73,8 +73,8 @@ def test_g1_blocks_when_the_task_log_was_tampered_with(root):
     assert g.status == "blocked" and "registros de aprendizaje manipulados" in g.detail and gates.CRITICAL in g.detail
 
 
-@pytest.mark.parametrize("stable_text", ["{no es json", "{}", json.dumps({"release_id": "no-existe"})],
-                         ids=["json-invalido", "sin-release_id", "snapshot-inexistente"])
+@pytest.mark.parametrize("stable_text", ["{no es json", "{}", json.dumps({"release_id": "no-existe"}), "[]", "[" * 200_000],
+                         ids=["json-invalido", "sin-release_id", "snapshot-inexistente", "lista", "anidado"])
 def test_g1_blocks_on_any_broken_stable_snapshot_pointer(root, stable_text):
     (root / "releases").mkdir()
     (root / "releases" / "STABLE").write_text(stable_text, encoding="utf-8")

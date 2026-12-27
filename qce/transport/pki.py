@@ -17,11 +17,8 @@ from ..core.atomic import atomic_write
 UTC = dt.timezone.utc
 
 
-ALGORITHMS = ("ecdsa-p256", "ml-dsa-65", "ml-dsa-87")  # el primero es el de siempre; los ML-DSA son EXPERIMENTALES (rama exp/mldsa-transport)
-
-
 def new_private_key(algorithm: str = "ecdsa-p256"):
-    """Clave de firma para la PKI de laboratorio. ML-DSA (FIPS 204) da autenticación poscuántica en el apretón TLS, a costa de mensajes mucho mayores."""
+    """Clave de firma para la PKI de laboratorio. ML-DSA (FIPS 204) da autenticación poscuántica en el apretón TLS, a costa de mensajes mucho mayores. EXPERIMENTAL (docs/EXPERIMENTO_MLDSA_TRANSPORT.md)."""
     if algorithm == "ecdsa-p256":
         return ec.generate_private_key(ec.SECP256R1())
     if algorithm == "ml-dsa-65":

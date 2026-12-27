@@ -59,9 +59,9 @@ class Journal:
         try:
             a = json.loads(anchor.read_text(encoding="utf-8"))
             count, mac, tag = a["n"], bytes.fromhex(a["mac"]), bytes.fromhex(a["tag"])
-            if type(count) is not int or count < 1:
+            if type(count) is not int or not 1 <= count < 2**64:  # va en 8 bytes dentro de la etiqueta
                 raise ValueError("n")
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
             raise IntegrityError("el ancla del diario está dañada") from exc
         if not ct_equal(tag, _mac(self._key, b"QSEL3/journal-anchor", count.to_bytes(8, "big"), mac)):
             raise IntegrityError("el ancla del diario no está autenticada por este diario")
@@ -87,11 +87,12 @@ class Journal:
             try:
                 e = json.loads(line)
                 body = {"n": e["n"], "type": e["type"], "data": e["data"]}
+                signed = _canonical(body)  # un sustituto suelto (\ud800) es JSON válido pero no se puede codificar
                 mac = bytes.fromhex(e["mac"])
                 ok = not set(e) ^ ENTRY_FIELDS and e["n"] == n and set(e["data"]) == self._events[e["type"]] and type(e["data"]["at"]) is int
-            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
                 raise IntegrityError(f"entrada {n} del diario ilegible") from exc
-            if not ok or not ct_equal(mac, _mac(self._key, b"QSEL3/journal-entry", previous, _canonical(body))):
+            if not ok or not ct_equal(mac, _mac(self._key, b"QSEL3/journal-entry", previous, signed)):
                 raise IntegrityError(f"el diario está roto en la entrada {n} (alterado, reordenado o de otro dueño)")
             previous = mac
             entries.append({**body, "mac": mac})

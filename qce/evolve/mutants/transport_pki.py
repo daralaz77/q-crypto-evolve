@@ -1,4 +1,4 @@
-"""Mutantes de transport / pki (5). Archivos que rompen: qce/transport/pki.py."""
+"""Mutantes de transport / pki (6). Archivos que rompen: qce/transport/pki.py."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -27,8 +27,8 @@ MUTANTS = [
     M('crl-pin-retreat-allowed', 'qce/transport/crl.py', (('            if number < floor:\n', '            if False:\n'),), 'el ancla rechaza el retroceso'),
     M('crl-pin-same-number-rejected', 'qce/transport/crl.py', (('            if number < floor:\n', '            if number <= floor:\n'),), 'el mismo número es válido para el ancla'),
     M('crl-pin-never-advances', 'qce/transport/crl.py', (('            if number > floor:\n', '            if False:\n'),), 'el ancla recuerda el número más alto'),
-    M('crl-pin-unreadable-oserror-uncaught', 'qce/transport/crl.py', (('        except (OSError, ValueError):\n            raise CrlRejected("el ancla', '        except ValueError:\n            raise CrlRejected("el ancla'),), 'ancla ilegible (OSError) = CrlRejected'),
-    M('crl-pin-unreadable-valueerror-uncaught', 'qce/transport/crl.py', (('        except (OSError, ValueError):\n            raise CrlRejected("el ancla', '        except OSError:\n            raise CrlRejected("el ancla'),), 'ancla ilegible (ValueError) = CrlRejected'),
+    M('crl-pin-unreadable-oserror-uncaught', 'qce/transport/crl.py', (('        except (OSError, ValueError, RecursionError):\n            raise CrlRejected("el ancla', '        except (ValueError, RecursionError):\n            raise CrlRejected("el ancla'),), 'ancla ilegible (OSError) = CrlRejected'),
+    M('crl-pin-unreadable-valueerror-uncaught', 'qce/transport/crl.py', (('        except (OSError, ValueError, RecursionError):\n            raise CrlRejected("el ancla', '        except (OSError, RecursionError):\n            raise CrlRejected("el ancla'),), 'ancla ilegible (ValueError) = CrlRejected'),
     M('crl-pin-format-unchecked', 'qce/transport/crl.py', (('            if not isinstance(data, dict) or not all(isinstance(k, str) and type(v) is int and v >= 0 for k, v in data.items()):\n', '            if False:\n'),), 'formato del ancla validado'),
     M('crl-pin-bool-accepted', 'qce/transport/crl.py', (('type(v) is int and v >= 0', 'isinstance(v, int) and v >= 0'),), 'True no es un número de CRL'),
     M('crl-pin-negative-accepted', 'qce/transport/crl.py', (('type(v) is int and v >= 0', 'type(v) is int'),), 'un número negativo en el ancla se rechaza'),
@@ -37,4 +37,5 @@ MUTANTS = [
     M('crl-pin-unused', 'qce/transport/crl.py', (('    if pin is not None:\n        pin.check', '    if False:\n        pin.check'),), 'el ancla se consulta'),
     M('pki-ca-path-length-ignored', 'qce/transport/pki.py', (('BasicConstraints(ca=True, path_length=path_length)', 'BasicConstraints(ca=True, path_length=0)'),), 'la raíz admite intermedias'),
     M('pki-intermediate-can-sign-cas', 'qce/transport/pki.py', (('            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)\n', '            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)\n'),), 'la intermedia solo emite hojas'),
+    M('crl-pin-anidado-sin-capturar', 'qce/transport/crl.py', (('except (OSError, ValueError, RecursionError):\n            raise CrlRejected', 'except (OSError, ValueError):\n            raise CrlRejected'),), 'ancla CRL demasiado anidada'),
 ]

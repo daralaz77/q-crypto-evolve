@@ -44,9 +44,11 @@ paso "3. Gil pide la apertura (firmada) con una razón escrita"
 $Q stub secreto.qsel --sender-pub ana.pub --out secreto.resguardo >/dev/null
 $Q request secreto.resguardo --sender-pub ana.pub --key gil.key --passphrase-file f.gil \
    --to apertura.pub --reason "recuperación acordada en comité" --out solicitud.req >/dev/null
+# Cada custodio mira la solicitud antes de entregar. Aquí el guion la muestra y responde con --yes; una persona escribiría «si» en su terminal.
+$Q show-request secreto.resguardo --sender-pub ana.pub --request solicitud.req
 
 paso "4. UN solo custodio NO basta: con la participación de Bea sola, la apertura falla"
-$Q contribute secreto.resguardo --sender-pub ana.pub --key bea.key --passphrase-file f.bea --request solicitud.req --out bea.part >/dev/null
+$Q contribute secreto.resguardo --sender-pub ana.pub --key bea.key --passphrase-file f.bea --request solicitud.req --out bea.part --yes >/dev/null
 if $Q open secreto.qsel intento.txt --sender-pub ana.pub --key apertura.key --passphrase-file f.abre bea.part >/dev/null 2>&1; then
   echo "ERROR: se abrió con un solo custodio"; exit 1
 else
@@ -54,7 +56,7 @@ else
 fi
 
 paso "5. Con un SEGUNDO custodio (Carla) se alcanza el quórum y se abre"
-$Q contribute secreto.resguardo --sender-pub ana.pub --key carla.key --passphrase-file f.carla --request solicitud.req --out carla.part >/dev/null
+$Q contribute secreto.resguardo --sender-pub ana.pub --key carla.key --passphrase-file f.carla --request solicitud.req --out carla.part --yes >/dev/null
 $Q open secreto.qsel abierto.txt --sender-pub ana.pub --key apertura.key --passphrase-file f.abre bea.part carla.part >/dev/null
 cmp secreto.txt abierto.txt && echo "OK: el documento abierto es idéntico al original"
 

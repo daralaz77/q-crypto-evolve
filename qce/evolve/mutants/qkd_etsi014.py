@@ -1,4 +1,4 @@
-"""Mutantes de qkd / etsi014 (34). Archivos que rompen: qce/qkd/etsi014.py, qce/qkd/etsi014_emulator.py."""
+"""Mutantes de qkd / etsi014 (40). Archivos que rompen: qce/qkd/etsi014.py, qce/qkd/etsi014_emulator.py."""
 from ._base import Mutant as M
 
 MUTANTS = [
@@ -50,4 +50,10 @@ MUTANTS = [
     M('kme-slot-not-released', 'qce/qkd/etsi014_emulator.py', (('                finally:\n                    guard.release(str(client_address[0]))', '                finally:\n                    pass'),), 'el hueco del KME vuelve'),
     M('kme-origin-not-counted', 'qce/qkd/etsi014_emulator.py', (('                    if refused == "busy":\n', '                    if True:\n'),), 'el motivo del rechazo se cuenta aparte (KME)'),
     M('kme-io-timeout-ignored', 'qce/qkd/etsi014_emulator.py', (('            timeout = io_timeout', '            timeout = None'),), 'plazo por operación del KME'),
+    M('e14-error-anidado-sin-capturar', 'qce/qkd/etsi014.py', (('except (ValueError, AttributeError, RecursionError):', 'except (ValueError, AttributeError):'),), 'error del KME demasiado anidado'),
+    M('e14-respuesta-anidada-sin-capturar', 'qce/qkd/etsi014.py', (('except (ValueError, RecursionError):\n            raise QKDDeviceError', 'except (ValueError):\n            raise QKDDeviceError'),), 'respuesta del KME demasiado anidada'),
+    M('e14-emu-cuerpo-anidado-sin-capturar', 'qce/qkd/etsi014_emulator.py', (('except (ValueError, RecursionError):\n                    return self._reply', 'except (ValueError):\n                    return self._reply'),), 'cuerpo demasiado anidado = 400'),
+    M('e14-emu-cuerpo-no-objeto', 'qce/qkd/etsi014_emulator.py', (('if not isinstance(body, dict):', 'if False:'),), 'cuerpo que no es un objeto = 400'),
+    M('e14-emu-key-ids-no-lista', 'qce/qkd/etsi014_emulator.py', (('if not isinstance(wanted, list):', 'if False:'),), 'key_IDs que no es lista = 400'),
+    M('e14-emu-key-id-no-texto', 'qce/qkd/etsi014_emulator.py', ((' and isinstance(x.get("key_ID"), str)]', ']'),), 'key_ID que no es texto'),
 ]

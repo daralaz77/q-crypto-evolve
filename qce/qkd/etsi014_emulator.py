@@ -83,8 +83,10 @@ class EmulatedKME:
                     return self._reply(413, {"message": "cuerpo demasiado grande"})   # no se reserva memoria ni se espera un cuerpo que no cabe
                 try:
                     body = json.loads(self.rfile.read(length)) if length else {}
-                except ValueError:
+                except (ValueError, RecursionError):
                     return self._reply(400, {"message": "cuerpo no es JSON"})
+                if not isinstance(body, dict):
+                    return self._reply(400, {"message": "el cuerpo debe ser un objeto JSON"})
                 if method == "GET" and op in ("enc_keys", "dec_keys"):
                     # ETSI GS QKD 014 §6.2 y §6.4: el GET es solo para solicitudes SIMPLES, sin cuerpo: `?number=&size=` en enc_keys y un único `?key_ID=` en dec_keys.
                     params = parse_qs(query, keep_blank_values=True)
@@ -119,7 +121,10 @@ class EmulatedKME:
                             out.append({"key_ID": kid, "key": base64.b64encode(key).decode()})
                         return self._reply(200, {"keys": out})
                     if op == "dec_keys" and method == "POST" and sae == kme.slave:
-                        ids = [x.get("key_ID") for x in body.get("key_IDs", []) if isinstance(x, dict)]
+                        wanted = body.get("key_IDs", [])
+                        if not isinstance(wanted, list):
+                            return self._reply(400, {"message": "key_IDs debe ser una lista"})
+                        ids = [x["key_ID"] for x in wanted if isinstance(x, dict) and isinstance(x.get("key_ID"), str)]
                         if not ids or len(ids) > kme.max_per_request:
                             return self._reply(400, {"message": "key_IDs ausentes o demasiados"})
                         if any(i not in kme._store for i in ids):

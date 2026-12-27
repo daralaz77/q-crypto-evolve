@@ -45,7 +45,7 @@ class EpochAnchor:
             return n
         except FileNotFoundError:
             return 0
-        except (ValueError, KeyError, TypeError) as exc:  # ancla ilegible: NO se asume 0 (eso permitiría cualquier restauración)
+        except (ValueError, KeyError, TypeError, RecursionError) as exc:  # ancla ilegible: NO se asume 0 (eso permitiría cualquier restauración)
             raise IntegrityError("el ancla de epoch está dañada") from exc
 
     def advance(self, epoch: int, commit: Callable[[], None] | None = None) -> None:

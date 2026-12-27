@@ -4,8 +4,9 @@ import hashlib
 import json
 import os
 import sys
-import urllib.request
 from pathlib import Path
+
+from download import get
 
 HERE = Path(__file__).resolve().parent
 META = json.loads((HERE / "vectors.meta.json").read_text(encoding="utf-8"))
@@ -23,7 +24,7 @@ def fetch() -> int:
         if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == want:
             continue
         url = f"https://raw.githubusercontent.com/C2SP/wycheproof/{MANIFEST['commit']}/{MANIFEST['path']}/{name}"
-        data = urllib.request.urlopen(url, timeout=60).read()  # noqa: S310 (URL fija, esquema https)
+        data = get(url)
         got = hashlib.sha256(data).hexdigest()
         if got != want:
             print(f"HASH DISTINTO: {name}", file=sys.stderr)

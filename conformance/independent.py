@@ -101,7 +101,7 @@ def wycheproof_native(nat: Native, tamper=None) -> dict:
                 if not ok:
                     out["fallos"].append(t["tcId"])
         rep["archivos"][f"mlkem_{n}_semi_expanded_decaps_test"] = out
-    for name, o in rep["archivos"].items():
+    for o in rep["archivos"].values():
         if o["ejecutadas"] < 5:
             o["fallos"].append(f"solo {o['ejecutadas']} ejecutadas")
         rep["ok"] &= not o["fallos"]

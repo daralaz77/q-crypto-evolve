@@ -467,7 +467,7 @@ def test_the_whole_ceremony_from_the_command_line(tmp_path, monkeypatch, capsys)
     assert master.hex() not in out.out and stat.S_IMODE((tmp_path / "d.ficha").stat().st_mode) == 0o600
     run(*base, "--token", "d.ficha")
     assert (tmp_path / "out.txt").read_text() == "acta con plazo"
-    assert "YA se atendió" in run(*release, ok=False).err
+    assert "YA se atendió" in run(*[x if x != "d.ficha" else "otra.ficha" for x in release], ok=False).err  # otro nombre: ninguna salida se pisa
     run("guardian", "withdraw", "d.resguardo", *sp, *lk)
     run("guardian", "revoke", *lk, "--requester", "gil.pub")
     assert "fijada" in run("guardian", "head", *lk, "--pin", "99:" + "00" * 32, ok=False).err

@@ -111,13 +111,27 @@ def save_release(root: Path, manifest: dict) -> Path:
     return d
 
 
+def _read_object(path: Path, what: str) -> dict:
+    """JSON de un archivo local. Dañado o ausente = IntegrityError: no se decide nada a ciegas."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        raise IntegrityError(f"{what} no se puede leer") from exc
+    if not isinstance(data, dict):
+        raise IntegrityError(f"{what} no es un objeto")
+    return data
+
+
 def verify_release(root: Path, release_id: str) -> None:
     d = root / "releases" / release_id
-    m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-    expected = hashlib.sha256(json.dumps(m["files"], sort_keys=True).encode()).hexdigest()[:16]
+    m = _read_object(d / "manifest.json", "el manifiesto del snapshot")
+    files = m.get("files")
+    if not isinstance(files, dict) or not all(isinstance(h, str) and h.isascii() for h in files.values()):
+        raise IntegrityError("el manifiesto del snapshot no lista sus archivos")
+    expected = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()[:16]
     if release_id != expected or m.get("release_id") != expected:  # el id compromete el contenido: no se puede editar un snapshot
         raise IntegrityError("el release_id no corresponde al contenido del manifiesto")
-    for rel, h in m["files"].items():
+    for rel, h in files.items():
         _safe_rel(root, rel)
         f = d / "src" / rel
         if not f.exists() or not hmac.compare_digest(hashlib.sha256(f.read_bytes()).hexdigest(), h):
@@ -141,7 +155,7 @@ def mark_stable(root: Path, release_id: str, approver: str) -> None:
         try:
             st = json.loads(cur.read_text(encoding="utf-8"))
             old_id, old_approver = st["release_id"], st["approver"]
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
             raise IntegrityError("el marcador STABLE no se puede leer: no se comprueba el downgrade a ciegas") from exc
         if old_id != release_id:
             old_seq = approvals.signed_sequence(root, old_id, old_approver) or 0  # un estable anterior sin número firmado cuenta como 0
@@ -156,7 +170,9 @@ def rollback(root: Path, release_id: str | None = None) -> list[str]:
     No toca vault, claves, contadores, registros de auditoría ni el libro de incidentes:
     revertirlos podría resucitar claves revocadas o borrar evidencia.
     """
-    st = json.loads((root / "releases" / "STABLE").read_text(encoding="utf-8"))
+    st = _read_object(root / "releases" / "STABLE", "el marcador STABLE")
+    if not all(isinstance(st.get(k), str) for k in ("release_id", "approver")):
+        raise IntegrityError("el marcador STABLE está incompleto")
     if release_id is None:
         release_id = st["release_id"]
     if release_id != st["release_id"] and not approvals.valid_statements(root, release_id, "approver"):

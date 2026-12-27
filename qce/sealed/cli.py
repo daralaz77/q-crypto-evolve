@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import sys
 import time
 import unicodedata
@@ -119,6 +120,14 @@ def _review(a, question: str) -> bytes:
         if unicodedata.normalize("NFC", answer).strip().casefold() not in ("si", "sí"):
             raise PolicyViolation("cancelado: no se entrega nada")
     return blob
+
+
+def _refuse_overwrite(a) -> None:
+    """Ningún comando pisa un archivo que ya existe (una clave, un sellado, el original). Se comprueba ANTES de ejecutar: `contribute` y `guardian release`
+    anotan en el diario antes de escribir, y negarse después perdería lo entregado. `open` ya lo rechaza dentro de `open_sealed`."""
+    target = getattr(a, "out", None) or (a.dst if a.cmd in ("seal", "reseal") else None)
+    if target is not None and os.path.lexists(target):
+        raise PolicyViolation(f"{target} ya existe: no se sobrescribe (elige otro nombre)")
 
 
 def _output(path: str, data: bytes, mode: int = 0o600) -> None:
@@ -343,6 +352,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     a = _parser().parse_args(argv)
     try:
+        _refuse_overwrite(a)
         a.handler(a)
     except (QCEError, OSError, ValueError, KeyError, TypeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

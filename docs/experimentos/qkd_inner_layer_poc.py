@@ -1,7 +1,7 @@
 """EXPERIMENTO (no es código del producto ni está cubierto por las puertas): capa interna con clave QKD sobre TLS 1.3 híbrido, ligada a la sesión TLS.
 Ejecutar desde la raíz del proyecto: PYTHONPATH=. python docs/experimentos/qkd_inner_layer_poc.py"""
 from qce.transport import tls13, pki          # tls13 PRIMERO (antes de hmac/hashlib/cryptography)
-import hashlib, hmac, os, ssl, tempfile, threading, time
+import hashlib, hmac, os, tempfile, time
 from pathlib import Path
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305

@@ -7,8 +7,9 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import urllib.request
 from pathlib import Path
+
+from download import get
 
 COMMIT = "834a90d5e846ffa1e1611bd24e160bb2e9b86d35"
 SHA256 = (Path(__file__).resolve().parent / "mldsa-native.sha256").read_text(encoding="utf-8").split()[0]
@@ -24,7 +25,7 @@ def build() -> Path:
         return out
     shutil.rmtree(BUILD, ignore_errors=True)
     BUILD.mkdir(parents=True)
-    data = urllib.request.urlopen(URL, timeout=120).read()  # noqa: S310 (URL fija, https)
+    data = get(URL, timeout=120)
     if hashlib.sha256(data).hexdigest() != SHA256:
         raise SystemExit("el SHA-256 del paquete fuente no coincide: no se compila")
     (BUILD / "src.tar.gz").write_bytes(data)

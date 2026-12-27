@@ -58,7 +58,7 @@ class NativeDsa:
 
 def wycheproof_native(nat: NativeDsa, tamper=None) -> dict:
     rep = {"ok": True, "archivos": {}}
-    for n, (pk_len, sk_len, sig_len) in SIZES.items():
+    for n, (pk_len, _, sig_len) in SIZES.items():
         out = {"ejecutadas": 0, "omitidas_por_tamaño": 0, "fallos": []}
         for g in rw.load(f"mldsa_{n}_verify_test", tamper)["testGroups"]:
             pk = bytes.fromhex(g["publicKey"] or "")
@@ -104,7 +104,7 @@ def wycheproof_native(nat: NativeDsa, tamper=None) -> dict:
                 if not ok:
                     out["fallos"].append(t["tcId"])
         rep["archivos"][f"mldsa_{n}_sign_seed_test"] = out
-    for name, o in rep["archivos"].items():
+    for o in rep["archivos"].values():
         if o["ejecutadas"] < 60:
             o["fallos"].append(f"solo {o['ejecutadas']} ejecutadas")
         rep["ok"] &= not o["fallos"]

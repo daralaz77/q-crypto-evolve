@@ -147,13 +147,13 @@ class Etsi014Adapter(DeviceAdapter):
             msg = ""
             try:
                 msg = str(json.loads(payload).get("message", ""))[:80]
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, RecursionError):
                 pass
             cat = {400: ErrorCategory.PROTOCOL_MISMATCH, 401: ErrorCategory.AUTHENTICATION_FAILURE, 503: ErrorCategory.KEY_EXHAUSTION}.get(status, ErrorCategory.UNKNOWN_ERROR)
             raise QKDDeviceError(cat, f"el KME respondió {status}" + (f" ({msg})" if msg else ""))
         try:
             data = json.loads(payload)
-        except ValueError:
+        except (ValueError, RecursionError):
             raise QKDDeviceError(ErrorCategory.INVALID_RESPONSE, "respuesta del KME que no es JSON") from None
         if not isinstance(data, dict):
             raise QKDDeviceError(ErrorCategory.INVALID_RESPONSE, "respuesta del KME con forma inesperada")

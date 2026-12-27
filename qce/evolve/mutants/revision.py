@@ -25,4 +25,5 @@ MUTANTS = [
     M("approvals-registry-nonatomic", AP, (("    atomic_write(reg, json.dumps(data, indent=2, sort_keys=True).encode(), mode=0o644)", "    reg.write_text(json.dumps(data, indent=2, sort_keys=True), encoding=\"utf-8\")"),), "registro de confianza: escritura atómica"),
     M("ratelimit-ipv6-per-address", RL, (("            return str(ip.ipv4_mapped) if ip.ipv4_mapped else str(ipaddress.ip_network((ip, 64), strict=False))\n", "            return str(ip)\n"),), "límite de tasa: un /64 de IPv6 es UN origen"),
     M("ratelimit-origin-not-normalized", RL, (("        origin = self.origin_key(origin)\n", ""),), "límite de tasa: el origen se normaliza antes de contar"),
+    M('ancla-epoch-anidada-sin-capturar', 'qce/key_management/vault.py', (('except (ValueError, KeyError, TypeError, RecursionError) as exc:  # ancla ilegible', 'except (ValueError, KeyError, TypeError) as exc:  # ancla ilegible'),), 'ancla dañada = IntegrityError'),
 ]

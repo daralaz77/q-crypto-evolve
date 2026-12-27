@@ -89,10 +89,7 @@ def register(root: Path, role: str, identity: str, public_bytes: bytes) -> str:
 
 def sign(root: Path, key_path: Path, role: str, signer: str, release_id: str, verdict: str, notes: str = "", sequence: int | None = None) -> Path:
     """Firma una declaración. Comprueba antes que la clave corresponde a la identidad registrada con ese rol, y después que la firma verifica."""
-    import json
-    reg_file = root / "trust" / "registry.json"
-    reg = json.loads(reg_file.read_text(encoding="utf-8")) if reg_file.exists() else {}
-    entry = reg.get(signer)
+    entry = approvals.load_registry(root).get(signer)
     if entry is None:
         raise QCEError(f"la identidad {signer!r} no está registrada (use `identity register`)")
     if entry["role"] != role:

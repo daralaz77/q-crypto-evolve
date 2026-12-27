@@ -228,3 +228,37 @@ def test_on_a_real_terminal_the_question_is_shown_and_the_answer_is_read_there(b
         os.close(main_end)
     assert answered and child.returncode == code and (box.path / "bea.part").exists() == (code == 0)
     assert "motivo que se revisa" in shown.decode("utf-8", "replace")
+
+
+# ------------------------------------------------------------------------------------------------ ningún --out ni destino pisa un archivo
+OCCUPIED = [
+    ["stub", "d.qsel", *SP, "--out", "doc.txt"],
+    ["request", "d.qsel", *SP, "--key", "gil.key", "--to", "apertura.pub", "--reason", "x", "--out", "doc.txt"],
+    [*CONTRIBUTE[:-1], "doc.txt"],
+    ["prove", "d.qsel", *SP, "--request", "s.req", "--secret", "gil.secreto", "--out", "doc.txt"],
+    [*RELEASE[:-1], "doc.txt"],
+    ["seal", "d.qsel", "doc.txt", "--sender", "ana.key", "--opener", "gil.pub", "--group", "dir:1:bea.pub"],
+    ["reseal", "d.qsel", "doc.txt", *SP, "parte", "--key", "apertura.key", "--new-sender", "ana.key", "--opener", "gil.pub", "--group", "dir:1:bea.pub"],
+]
+
+
+@pytest.mark.parametrize("argv", OCCUPIED, ids=[a[0] if a[0] != "guardian" else "release" for a in OCCUPIED])
+def test_no_command_overwrites_an_existing_file_and_it_refuses_before_doing_anything(box, monkeypatch, capsys, argv):
+    box.answer("si")
+    _no_phrase(monkeypatch)  # negarse DESPUÉS de anotar la entrega en el diario perdería lo entregado
+    before = {p.name: p.read_bytes() for p in box.path.iterdir()}
+    assert cli.main([*argv, "--passphrase-file", "frase"]) == 1
+    assert "doc.txt ya existe" in capsys.readouterr().err
+    assert {p.name: p.read_bytes() for p in box.path.iterdir()} == before
+
+
+def test_a_refused_contribution_can_be_repeated_under_a_free_name(box, capsys):
+    box.answer("si")
+    assert cli.main([*CONTRIBUTE[:-1], "bea.key", "--passphrase-file", "frase"]) == 1
+    assert cli.main([*CONTRIBUTE, "--passphrase-file", "frase"]) == 0 and (box.path / "bea.part").is_file()
+
+
+def test_an_output_that_is_a_dangling_link_is_refused_too(box, capsys):
+    (box.path / "enlace").symlink_to(box.path / "no-existe")
+    assert cli.main(["stub", "d.qsel", *SP, "--out", "enlace"]) == 1
+    assert "enlace ya existe" in capsys.readouterr().err and (box.path / "enlace").is_symlink()

@@ -52,7 +52,7 @@ def run_kem_roundtrip(level: str, data: dict, out: dict) -> None:
                     ok = False
                     out["errores"].append(f"tc{t['tcId']}: {e!r}")
             else:  # longitud de semilla o de ciphertext incorrecta: debe rechazarse
-                ok = _raises(lambda: priv_t.from_seed_bytes(seed).decapsulate(c))
+                ok = _raises(lambda: priv_t.from_seed_bytes(seed).decapsulate(c))  # noqa: B023  (la función se llama en el acto, dentro de la misma vuelta)
             if not ok:
                 out["fallos"].append(t["tcId"])
 
@@ -84,7 +84,7 @@ def run_kem_encaps(level: str, data: dict, out: dict) -> None:
                     ok = False
                     out["errores"].append(f"tc{t['tcId']}: {e!r}")
             else:  # clave de encapsulación mal formada o con desbordamiento de módulo: NO debe aceptarse
-                ok = _raises(lambda: pub_t.from_public_bytes(ek).encapsulate())
+                ok = _raises(lambda: pub_t.from_public_bytes(ek).encapsulate())  # noqa: B023  (la función se llama en el acto, dentro de la misma vuelta)
             if not ok:
                 out["fallos"].append(t["tcId"])
 
@@ -138,7 +138,7 @@ def run_dsa_sign(level: str, data: dict, out: dict) -> None:
                     ok = False
                     out["errores"].append(f"tc{t['tcId']}: {e!r}")
             else:  # contexto demasiado largo o semilla de longitud mala
-                ok = _raises(lambda: priv_t.from_seed_bytes(seed).sign(msg or b"", ctx))
+                ok = _raises(lambda: priv_t.from_seed_bytes(seed).sign(msg or b"", ctx))  # noqa: B023  (la función se llama en el acto, dentro de la misma vuelta)
             if not ok:
                 out["fallos"].append(t["tcId"])
 
