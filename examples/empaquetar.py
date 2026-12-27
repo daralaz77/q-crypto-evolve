@@ -42,6 +42,7 @@ ANTES DE FIARTE
 - Tus claves quedan en la carpeta «QSello-distancia» de tu usuario, no dentro de esta. Borrar esta carpeta no las borra.
 - Después de crear tu tarjeta, pulsa «Copia de mis llaves» y guarda ese archivo en una memoria USB. Sin copia, si se rompe el ordenador pierdes tu parte.
 - La app te pedirá códigos: pídelos por teléfono o en persona, nunca por el mismo chat por el que llegó el archivo.
+- Si no podréis hablar, acordad antes una frase por pareja (al menos 4 palabras, algo que solo sepáis las dos) y no la escribáis en ningún chat.
 
 En Linux: bash examples/QSelloDistancia.command  — En Windows no se ha probado.
 """

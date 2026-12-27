@@ -269,8 +269,8 @@ def test_the_whole_round_through_the_two_web_pages(tmp_path):
         for i, name in enumerate(NAMES):
             ok(i, "/api/identity", {"name": name, "password": words[i]})
         cards = [ok(i, "/api/card")["data"] for i in range(3)]
-        assert ok(0, "/api/readcard", {"data": cards[1]}) == {"name": "Bea", "mine": False}  # el código ajeno no se enseña
-        assert ok(0, "/api/readcard", {"data": cards[0]}) == {"name": "Ana", "mine": True}
+        assert ok(0, "/api/readcard", {"data": cards[1]}) == {"name": "Bea", "mine": False, "sealed": False}  # el código ajeno no se enseña
+        assert ok(0, "/api/readcard", {"data": cards[0]}) == {"name": "Ana", "mine": True, "sealed": False}
         read_aloud = [ok(i, "/api/me")["card"]["code"] for i in range(3)]
         made = ok(0, "/api/create", {"name": "Web", "data": base64.b64encode(DOCUMENT).decode(), "cards": cards, "codes": ["", *read_aloud[1:]]})
         assert ok(0, "/api/export", {"id": made["id"]})["filename"] == made["file"]["filename"]
@@ -575,3 +575,91 @@ def test_a_note_cannot_be_moved_to_another_box(world, tmp_path):
     moved = rezip(data(app.export_box(roots[0], other)), lambda f: f.update({"sustituye.json": note}))
     app.import_box(roots[2], moved, code_of(roots[0], other))
     assert replaced_on(roots[2], box) is None
+
+
+# ------------------------------------------------------------------------------------------------ frase acordada: sin llamada, todo por el mismo chat
+WITH_BEA = "el verano que se rompió la canoa azul"
+WITH_CARLA = "la sopa fría de la tía en Mérida"
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    monkeypatch.setattr(app, "PHRASE_N", 2**10)  # el coste real se comprueba aparte
+
+
+def agreed(people):
+    """Las tarjetas tal como llegan por el chat: Bea y Carla sellan la suya con su frase con Ana."""
+    roots, _, cards = people
+    return [cards[0], data(app.export_card(roots[1], WITH_BEA)), data(app.export_card(roots[2], WITH_CARLA))]
+
+
+def test_the_cost_of_guessing_a_phrase_is_the_slow_one():
+    assert app.PHRASE_N == app.keys.SCRYPT_N == 2**17
+
+
+def test_a_box_is_made_and_received_with_phrases_and_no_call(world, people, quick):
+    roots, *_ = world
+    sealed = agreed(people)
+    box = app.create_box(roots[0], "Sin llamada", DOCUMENT, None, sealed, ["", WITH_BEA.upper(), "  La sopa fria de la tia en Merida "])
+    sent = data(app.export_box(roots[0], box))
+    for who, phrase in ((1, WITH_BEA), (2, WITH_CARLA)):
+        assert app.import_box(roots[who], sent, phrase) == box
+    for secret in (WITH_BEA, WITH_CARLA):  # la frase no viaja ni se guarda, en ninguna forma
+        inside = zipfile.ZipFile(io.BytesIO(sent))
+        travelled = b"".join([*sealed, inside.read(app.SEALS), inside.read("caja.json")])
+        assert secret.encode() not in travelled and app.base._plain(secret).encode() not in travelled
+
+
+def test_someone_who_controls_the_chat_cannot_swap_a_card(world, people, tmp_path, quick):
+    roots, _, cards, box, _ = world
+    sealed = agreed(people)
+    proofs = ["", WITH_BEA, WITH_CARLA]
+    app.create_identity(tmp_path / "intruso", "Bea", secrets.token_urlsafe(12))
+    forged = data(app.export_card(tmp_path / "intruso", "una frase que el intruso se inventa"))
+    stripped = data(app.export_card(tmp_path / "intruso"))
+    moved = json.dumps(json.loads(stripped) | {"sello": json.loads(sealed[1])["sello"]}).encode()  # el sello de la Bea de verdad
+    for fake in (forged, stripped, moved):
+        with pytest.raises(app.Friendly, match="de Bea no coincide"):
+            app.create_box(roots[0], "Trampa", DOCUMENT, None, [sealed[0], fake, sealed[2]], proofs)
+    assert [p.name for p in (roots[0] / "cajas").iterdir()] == [box]
+
+
+def test_a_guardian_who_knows_their_own_phrase_cannot_pose_as_another(world, people, tmp_path, quick):
+    roots = world[0]
+    sealed = agreed(people)
+    app.create_identity(tmp_path / "carla-falsa", "Bea", secrets.token_urlsafe(12))  # Carla fabrica una «Bea» con la frase que sí conoce
+    fake = data(app.export_card(tmp_path / "carla-falsa", WITH_CARLA))
+    with pytest.raises(app.Friendly, match="de Bea no coincide"):
+        app.create_box(roots[0], "Trampa", DOCUMENT, None, [sealed[0], fake, sealed[2]], ["", WITH_BEA, WITH_CARLA])
+    shared = [sealed[0], fake, data(app.export_card(roots[2], WITH_CARLA))]  # si la frase fuera «de todas», colaría: por eso se rechaza
+    with pytest.raises(app.Friendly, match="su propia frase"):
+        app.create_box(roots[0], "Trampa", DOCUMENT, None, shared, ["", WITH_CARLA, WITH_CARLA])
+
+
+def test_a_box_swapped_in_the_chat_is_not_added(world, people, tmp_path, quick):
+    roots, _, cards, *_ = world
+    sealed = agreed(people)
+    good = app.create_box(roots[0], "Buena", DOCUMENT, None, sealed, ["", WITH_BEA, WITH_CARLA])
+    good_zip = data(app.export_box(roots[0], good))
+    evil = app.create_box(tmp_path / "intruso", "Buena", b"documento falso", None, cards, codes(cards))
+    evil_zip = data(app.export_box(tmp_path / "intruso", evil))
+    old_seals = zipfile.ZipFile(io.BytesIO(good_zip)).read(app.SEALS)
+    for blob in (evil_zip, rezip(evil_zip, lambda f: f.update({app.SEALS: old_seals})), rezip(good_zip, lambda f: f.pop(app.SEALS)),
+                 rezip(good_zip, lambda f: f.update({app.SEALS: b"[]"}))):
+        with pytest.raises(app.Friendly, match="código de la caja"):
+            app.import_box(roots[1], blob, WITH_BEA)
+    with pytest.raises(app.Friendly, match="código de la caja"):
+        app.import_box(roots[1], good_zip, WITH_CARLA)  # la frase de otra pareja no sirve
+
+
+@pytest.mark.parametrize("phrase", ["Toby", "mi perro se llama", "a b c d", "casa casa casa casa casa", "1 2 3 4 5 6 7 8 9 10 11 12"])
+def test_a_guessable_agreed_phrase_is_refused(people, phrase):
+    with pytest.raises(app.Friendly, match="4 palabras"):
+        app.export_card(people[0][1], phrase)
+
+
+@pytest.mark.parametrize("seal", [None, [], "x", {"sal": "00", "mac": "00"}, {"sal": "zz" * 16, "mac": "0" * 64}, {"sal": "0" * 32}])
+def test_a_card_with_a_broken_seal_is_refused(people, seal):
+    card = json.loads(people[2][0]) | {"sello": seal}
+    with pytest.raises(app.Friendly, match="no es una tarjeta"):
+        app.read_card(json.dumps(card).encode())
