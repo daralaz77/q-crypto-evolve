@@ -68,6 +68,15 @@ jobs:
       - name: Guion de Q-Sello de punta a punta
         run: bash examples/sello_en_5_minutos.sh
 
+      # Lo que hará otra persona: recibir el paquete, descomprimirlo en una carpeta limpia y prepararlo (descarga con hashes).
+      - name: Paquete de Q-Sello, instalación desde cero
+        run: |
+          destino="$(mktemp -d)"
+          .venv/bin/python -B examples/empaquetar.py "$destino"
+          .venv/bin/python -m zipfile -e "$destino"/QSello-*.zip "$destino"
+          QSELLO_PYTHONS=/usr/bin/python3 bash "$destino/QSello/examples/preparar.sh"
+          "$destino/QSello/.venv/bin/python" -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import qsello_distancia' "$destino/QSello/examples"
+
       # Después de las pruebas, para que estas corran en un entorno sin herramientas de más.
       - name: Estilo y tipos (ruff y mypy)
         run: |

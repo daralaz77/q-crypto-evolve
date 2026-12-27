@@ -31,5 +31,5 @@ Si hay que ayudar, ayuda, y anota el momento exacto: eso es lo que hay que arreg
 
 ## Lo que esta prueba NO demuestra
 - Que sea seguro para secretos reales: todo ocurre en un solo ordenador y no hay revisión externa.
-- Que funcione con cada persona en su propio ordenador. Es el siguiente paso si esta prueba sale bien.
+- Que funcione con cada persona en su propio ordenador. Para eso está `examples/qsello_distancia.py` (probada por la IA con dos equipos simulados en una sola máquina, no con personas); es la segunda prueba si esta sale bien.
 - Que alguien pagaría por ello.
