@@ -56,7 +56,8 @@ def test_the_unpacked_apps_work_on_their_own(unpacked, tmp_path):
         "assert all(Path(m.__file__).resolve().is_relative_to(top.resolve()) for m in (qce, d, f))\n"
         "for n in ('Ana', 'Bea', 'Carla'): d.create_identity(data / n, n, secrets.token_urlsafe(12))\n"
         "cards = [(data / n / 'yo' / 'tarjeta.json').read_bytes() for n in ('Ana', 'Bea', 'Carla')]\n"
-        "print(d.create_box(data / 'Ana', 'x', b'hola', None, cards))\n"
+        "codes = [d.card_code(d.read_card(c)) for c in cards]\n"
+        "print(d.create_box(data / 'Ana', 'x', b'hola', None, cards, codes))\n"
     )
     done = subprocess.run([sys.executable, "-I", "-B", "-c", script, str(top), str(tmp_path)], capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stderr

@@ -26,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import webbrowser
 import zipfile
 import zlib
@@ -65,6 +66,44 @@ def _label(value: object, what: str, longest: int = 40) -> str:
     return text
 
 
+# Recorridos de teclado y abecedario, y palabras muy usadas (sin tildes: se comparan ya sin ellas).
+_RUNS = ("abcdefghijklmnopqrstuvwxyz", "01234567890", "qwertyuiop", "asdfghjkln", "zxcvbnm", "1qaz2wsx3edc4rfv5tgb", "qazwsxedcrfvtgb", "q1w2e3r4t5y6u7i8o9p0")
+_COMMON = ("contrasena", "password", "qwerty", "iloveyou", "teamo", "qsello", "clave", "secreto", "bienvenido", "admin")
+
+
+def _plain(text: str) -> str:
+    """Solo letras y números, en minúsculas y sin tildes."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if c.isalnum())
+
+
+def weak_password(word: str, name: str = "") -> str | None:
+    """Por qué esta contraseña se adivinaría enseguida, o None. Solo descarta lo obvio: no garantiza que las demás sean fuertes."""
+    core = _plain(word)
+    if core.isdigit():
+        return "son solo números (fechas y teléfonos se prueban enseguida)"
+    if len(set(core)) < 5:
+        return "repite muy pocas letras"
+    if (core + core).find(core, 1) < len(core):
+        return "es el mismo trozo repetido"
+    covered: set[int] = set()
+    for run in (*_RUNS, *(r[::-1] for r in _RUNS)):
+        for i in range(len(core) - 3):
+            if core[i:i + 4] in run:
+                covered.update(range(i, i + 4))
+    if 2 * len(covered) > len(core):
+        return "es un recorrido del teclado o del abecedario"
+    rest = core
+    for known in (*_COMMON, _plain(name)):
+        if len(known) >= 3:
+            rest = rest.replace(known, "")
+    if rest != core and sum(c.isalpha() for c in rest) < 6:
+        return "es una palabra muy usada o el nombre, con poco más"
+    return None
+
+
+ADVICE = "Usa una frase de cuatro o más palabras que no tengan que ver entre sí."
+
+
 def create_box(root: Path, name: object, document: bytes, filename: str | None, guardians: object) -> str:
     """Sella `document` para que hagan falta 2 de 3 personas. Devuelve el identificador de la caja."""
     name = _label(name, "Nombre de la caja")
@@ -78,6 +117,9 @@ def create_box(root: Path, name: object, document: bytes, filename: str | None, 
         raise Friendly("Cada persona necesita un nombre distinto.")
     if not all(isinstance(w, str) and len(w) >= keys.MIN_PASSPHRASE for w in words):
         raise Friendly(f"Cada contraseña necesita al menos {keys.MIN_PASSPHRASE} letras o números. Sirve una frase corta que recuerdes.")
+    for person, word in zip(names, words, strict=True):
+        if reason := weak_password(word, person):
+            raise Friendly(f"La contraseña de {person} se adivinaría: {reason}. {ADVICE}")
     if len(set(words)) != GUARDIANS:
         raise Friendly("Las tres contraseñas tienen que ser distintas: si se repiten, una sola persona podría abrir.")
 

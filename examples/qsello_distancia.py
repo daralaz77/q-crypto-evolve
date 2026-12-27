@@ -12,11 +12,12 @@ Para que no se pierda con los años:
   - cada persona puede guardar una copia de sus llaves (cifradas) y recuperarlas en otro ordenador;
   - «sigo aquí»: un aviso firmado de que aún recuerda su contraseña y tiene la caja; las demás lo anotan;
   - cambiar a una persona: con el permiso de otra se vuelve a guardar para tres tarjetas nuevas, sin escribir el documento en claro.
+    La caja nueva lleva un aviso firmado de a cuál sustituye: quien la añade ve la antigua marcada, pero puede seguir usándola.
     La caja ANTIGUA sigue abriéndose con 2 de las personas antiguas que la conserven.
 
 MODO PRÁCTICA. No guardes aquí secretos reales: es un laboratorio sin revisión externa (ver LIMITATIONS.md).
 - Los archivos no van firmados por una autoridad: quien los intercepte puede cambiarlos. Por eso cada tarjeta y cada caja tienen un CÓDIGO
-  que hay que comparar por teléfono o en persona. Si no se compara, no hay garantía de con quién se está hablando.
+  que hay que ESCRIBIR tal como lo lee la otra persona por teléfono o en persona. La app no lo enseña en ese momento.
 - Quien guarda el documento lo ve en claro y decide quién puede abrirlo.
 - Un permiso dado no se puede retirar. La app borra la llave de un solo uso al abrir, así que aquí no sirve dos veces.
 - La app no lleva diario de peticiones atendidas (la herramienta de órdenes sí).
@@ -69,6 +70,9 @@ IDENTITY_FILES = ("tarjeta.json", "custodia.key", "firma.key")
 ALIVE_KEYS = {"tipo", "v", "caja", "fecha", "quien", "firma"}
 CTX_ALIVE = b"QSELLO/sigo"  # separa esta firma de cualquier otra hecha con la misma clave
 SEEN, REPLACED = "sigo.json", "sustituida"  # recordatorios locales: no protegen nada
+REPLACES = "sustituye.json"  # viaja con una caja nueva: quién la volvió a guardar y cuál deja atrás
+REPLACE_KEYS = {"tipo", "v", "antigua", "quien", "firma"}
+CTX_REPLACE = b"QSELLO/sustituye"
 
 
 def _code(data: bytes) -> str:
@@ -84,6 +88,11 @@ def card_code(person: dict) -> str:
 
 def box_code(hd: envelope.Header) -> str:
     return _code(hd.digest)
+
+
+def _same_code(typed: object, real: str) -> bool:
+    """El código escrito por una persona: da igual mayúsculas, espacios o guiones, y la O, la I y la L (no existen en un código) valen por 0 y 1."""
+    return isinstance(typed, str) and re.sub(r"[\s-]", "", typed.upper()).translate(str.maketrans("OIL", "011")) == real.replace("-", "")
 
 
 def _b64(data: bytes) -> str:
@@ -123,15 +132,18 @@ def my_card(root: Path) -> dict | None:
     return read_card(path.read_bytes()) if path.is_file() else None
 
 
-def _new_password(password: object) -> str:
+def _new_password(password: object, name: str) -> str:
     word = normalize(password) if isinstance(password, str) else ""
     if len(word) < keys.MIN_PASSPHRASE:
         raise Friendly(f"La contraseña necesita al menos {keys.MIN_PASSPHRASE} letras o números. Sirve una frase corta que recuerdes.")
+    if reason := base.weak_password(word, name):
+        raise Friendly(f"Esa contraseña se adivinaría: {reason}. {base.ADVICE}")
     return word
 
 
 def create_identity(root: Path, name: object, password: object) -> dict:
-    name, word = _label(name, "Tu nombre"), _new_password(password)
+    name = _label(name, "Tu nombre")
+    word = _new_password(password, name)
     if (root / "yo").exists():
         raise Friendly("Ya tienes tu tarjeta en este ordenador.")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -271,8 +283,12 @@ def _describe(path: Path, meta: dict, hd: envelope.Header, card: dict | None) ->
         people.append({"name": p["nombre"], "code": card_code(p), "days": days, "checked": who in seen,
                        "overdue": days is None or days > base.REVIEW_AFTER})
     me = next((p["nombre"] for p in meta["personas"] if card and p["custodia"] == card["custodia"]), None)
+    try:
+        replaced = (path / REPLACED).read_text(encoding="utf-8")[:40] or None
+    except (OSError, ValueError):
+        replaced = None
     return {"id": path.name, "name": meta["nombre"], "created": meta["creada"], "code": box_code(hd), "people": people, "me": me,
-            "waiting": (path / "apertura.key").is_file(), "replaced": (path / REPLACED).is_file()}
+            "waiting": (path / "apertura.key").is_file(), "replaced": replaced}
 
 
 def list_boxes(root: Path) -> tuple[list[dict], list[str]]:
@@ -287,8 +303,8 @@ def list_boxes(root: Path) -> tuple[list[dict], list[str]]:
     return found, damaged
 
 
-def _people(cards: list[bytes]) -> list[dict]:
-    """Las tres personas de las tarjetas, comprobando que de verdad son tres."""
+def _people(root: Path, cards: list[bytes], codes: object) -> list[dict]:
+    """Las tres personas de las tarjetas, comprobando que de verdad son tres y que cada código es el que leyó su dueña."""
     if len(cards) != GUARDIANS:
         raise Friendly("Hacen falta las tarjetas de 3 personas.")
     people = [{k: card[k] for k in ("nombre", "custodia", "firma")} for card in map(read_card, cards)]
@@ -296,10 +312,20 @@ def _people(cards: list[bytes]) -> list[dict]:
         raise Friendly("Cada persona necesita un nombre distinto.")
     if len({p["custodia"] for p in people}) != GUARDIANS or len({p["firma"] for p in people}) != GUARDIANS:
         raise Friendly("Hay dos tarjetas de la misma persona: quien tenga las dos partes abriría sola.")
+    if not isinstance(codes, list) or len(codes) != GUARDIANS:
+        raise Friendly("Escribe el código que te lee cada persona.")
+    mine = my_card(root)
+    for person, typed in zip(people, codes, strict=True):
+        if mine and (person["custodia"], person["firma"]) == (mine["custodia"], mine["firma"]):
+            continue  # es mi propia tarjeta: no hay a quién llamar
+        if not (isinstance(typed, str) and typed.strip()):
+            raise Friendly(f"Escribe el código que te lee {person['nombre']}.")
+        if not _same_code(typed, card_code(person)):
+            raise Friendly(f"El código de {person['nombre']} no coincide. Vuelve a pedírselo; si sigue sin coincidir, esa tarjeta no es suya: no la uses.")
     return people
 
 
-def _new_box(root: Path, name: str, filename: str | None, people: list[dict], seal_into) -> str:
+def _new_box(root: Path, name: str, filename: str | None, people: list[dict], seal_into, replaces=None) -> str:
     """Prepara una caja en una carpeta temporal; `seal_into(destino, emisor, grupos, solicitantes)` escribe el documento sellado."""
     sender = HybridSigPrivateKey.generate(LEVELS[LEVEL])  # sirve una vez y no se guarda
     (root / "cajas").mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -314,6 +340,8 @@ def _new_box(root: Path, name: str, filename: str | None, people: list[dict], se
             raise Friendly("Una de las tarjetas está dañada.") from exc
         meta = {"nombre": name, "creada": time.strftime("%Y-%m-%d %H:%M"), "archivo": filename, "personas": people}
         atomic_write(work / "caja.json", json.dumps(meta, ensure_ascii=False).encode(), 0o600)
+        if replaces:
+            atomic_write(work / REPLACES, json.dumps(replaces(hd)).encode(), 0o600)
         box = hd.digest.hex()[:16]
         work.rename(root / "cajas" / box)
     except BaseException:
@@ -322,12 +350,12 @@ def _new_box(root: Path, name: str, filename: str | None, people: list[dict], se
     return box
 
 
-def create_box(root: Path, name: object, document: bytes, filename: str | None, cards: list[bytes]) -> str:
+def create_box(root: Path, name: object, document: bytes, filename: str | None, cards: list[bytes], codes: object) -> str:
     """Sella `document` para las tres personas de las tarjetas. Quien lo guarda no necesita tarjeta propia."""
     name = _label(name, "Nombre de la caja")
     if not 1 <= len(document) <= base.MAX_DOCUMENT:
         raise Friendly("El documento está vacío o pasa de 5 MB.")
-    people = _people(cards)
+    people = _people(root, cards, codes)
     source = io.BytesIO(document)
     source.size = len(document)  # el documento se sella desde la memoria: no se escribe en claro en el disco
     return _new_box(root, name, Path(filename).name[:120] if filename else None, people,
@@ -338,13 +366,31 @@ def export_box(root: Path, box: object) -> dict:
     path, *_ = _open_box_files(root, box)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in BOX_FILES:  # nunca mi petición en curso ni mis claves
-            z.writestr(name, (path / name).read_bytes())
+        for name in (*BOX_FILES, REPLACES):  # nunca mi petición en curso ni mis claves
+            if name != REPLACES or (path / name).is_file():
+                z.writestr(name, (path / name).read_bytes())
     return _download(f"caja-{path.name[:8]}.qsello-caja", out.getvalue())
 
 
-def import_box(root: Path, blob: bytes) -> str:
-    files = base._unzip_box(blob, BOX_FILES, ())
+def _mark_replaced(root: Path, path: Path, new: envelope.Header) -> None:
+    """Si la caja recién añadida dice sustituir a una mía, y lo firma alguien de AQUELLA, la marca. Solo la marca: se puede seguir usando,
+    porque una persona sola no debe poder inutilizar la caja de las demás."""
+    try:
+        note = json.loads((path / REPLACES).read_bytes())
+        if not (isinstance(note, dict) and set(note) == REPLACE_KEYS and note["tipo"] == "qsello-sustituye" and note["v"] == 1):
+            return
+        old_path, meta, _, old = _box_by_digest(root, note["antigua"])
+        person = next(p for p in meta["personas"] if envelope.fingerprint(bytes.fromhex(p["firma"])) == note["quien"])
+        if old.digest == new.digest:
+            return
+        hybrid_verify(bytes.fromhex(person["firma"]), lp(old.digest) + lp(new.digest), bytes.fromhex(note["firma"]), CTX_REPLACE, LEVELS[LEVEL])
+        atomic_write(old_path / REPLACED, person["nombre"].encode(), 0o600)
+    except (Friendly, QCEError, OSError, ValueError, TypeError, KeyError, StopIteration, RecursionError):
+        return  # sin aviso, sin la caja antigua o con un aviso que no vale: no se marca nada
+
+
+def import_box(root: Path, blob: bytes, code: object) -> str:
+    files = base._unzip_box(blob, BOX_FILES, (REPLACES,))
     (root / "cajas").mkdir(mode=0o700, parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".recibiendo-", dir=root / "cajas"))
     try:
@@ -354,6 +400,8 @@ def import_box(root: Path, blob: bytes) -> str:
             _, _, hd = _load_box(work)
         except (QCEError, ValueError, RecursionError) as exc:
             raise Friendly("La caja está dañada o no es de fiar: no se ha añadido.") from exc
+        if not _same_code(code, box_code(hd)):
+            raise Friendly("Escribe el código de la caja que te dice quien la creó. Si no coincide, no es su caja: no se ha añadido.")
         box = hd.digest.hex()[:16]
         target = root / "cajas" / box
         if target.exists():
@@ -364,6 +412,7 @@ def import_box(root: Path, blob: bytes) -> str:
             else:
                 raise Friendly("Esa caja ya está aquí.")
         work.rename(target)
+        _mark_replaced(root, target, hd)
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
         raise
@@ -387,9 +436,9 @@ def ask_to_open(root: Path, box: object, reason: object, password: object) -> di
     mine = envelope.contribute(sealed, sender, custody, request)
     for name in PENDING:
         (path / name).unlink(missing_ok=True)
-    keys.save_secret(path / "apertura.key", keys.CUSTODIO, once.seed(), normalize(password), LEVEL)
     atomic_write(path / "peticion.req", request, 0o600)
     atomic_write(path / "mia.part", mine, 0o600)
+    keys.save_secret(path / "apertura.key", keys.CUSTODIO, once.seed(), normalize(password), LEVEL)  # la última: hasta aquí no hay petición en curso
     _note_seen(path, envelope.fingerprint(signer.public_bytes), date.today())
     return _download(f"peticion-de-{_slug(card['nombre'])}.qsello-peticion", request)
 
@@ -480,11 +529,13 @@ def open_with(root: Path, box: object, permits: list[bytes], password: object) -
     return {"filename": meta["archivo"], "data": _b64(data)}
 
 
-def reseal_for(root: Path, box: object, permits: list[bytes], password: object, cards: list[bytes]) -> str:
+def reseal_for(root: Path, box: object, permits: list[bytes], password: object, cards: list[bytes], codes: object) -> str:
     """Cambiar de personas: con el mismo quórum que para abrir, se vuelve a sellar para tres tarjetas nuevas sin escribir el claro en disco."""
-    path, meta, sender, _ = _open_box_files(root, box)
-    people = _people(cards)
+    path, meta, sender, old = _open_box_files(root, box)
+    people = _people(root, cards, codes)
     opener, parts = _quorum(path, permits, password)
+    card, _, signer = unlock_me(root, password)
+    _member(meta, card)
 
     def seal_into(dst: Path, new_sender: HybridSigPrivateKey, groups: list, askers: list[bytes]):
         try:
@@ -492,8 +543,12 @@ def reseal_for(root: Path, box: object, permits: list[bytes], password: object, 
         except QCEError as exc:
             raise Friendly(NOT_YET) from exc
 
-    new = _new_box(root, meta["nombre"], meta["archivo"], people, seal_into)
-    atomic_write(path / REPLACED, new.encode(), 0o600)
+    def replaces(new: envelope.Header) -> dict:
+        return {"tipo": "qsello-sustituye", "v": 1, "antigua": old.digest.hex(), "quien": envelope.fingerprint(signer.public_bytes),
+                "firma": signer.sign(lp(old.digest) + lp(new.digest), CTX_REPLACE).hex()}
+
+    new = _new_box(root, meta["nombre"], meta["archivo"], people, seal_into, replaces)
+    atomic_write(path / REPLACED, card["nombre"].encode(), 0o600)
     _forget_request(path)
     return new
 
@@ -505,7 +560,9 @@ def remove_box(root: Path, box: object, sure: object) -> None:
         raise Friendly("Elige una caja.")
     if sure is not True:
         raise Friendly("Marca la casilla para confirmar que quieres borrarla de este ordenador.")
-    shutil.rmtree(path)
+    path.rename(path.with_name(f".quitada-{secrets.token_hex(4)}"))  # de golpe: tras un corte, la caja está entera o no está
+    for leftover in path.parent.glob(".quitada-*"):
+        shutil.rmtree(leftover, ignore_errors=True)
 
 
 def _alive_message(hd: envelope.Header, day: str) -> bytes:
@@ -598,17 +655,22 @@ PAGE = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name=
 
 <section><h2>2. Guardar un documento para tres personas</h2>
 <label for="cards">Elige las 3 tarjetas que te han enviado</label><input id="cards" type="file" multiple accept=".qsello-tarjeta">
+<p>Llama a cada persona y escribe el código que te lea (lo ve en su paso 1). Así sabes que la tarjeta es suya.</p>
 <ul id="cardList"></ul>
-<label><input id="checked" type="checkbox"> He comparado cada código con esa persona, por teléfono o en persona</label>
 <label for="name">Nombre de la caja</label><input id="name" maxlength="40" placeholder="Instrucciones de la familia">
 <label for="text">Escribe el texto secreto</label><textarea id="text" rows="4"></textarea>
 <label for="file">…o elige un archivo (máximo 5 MB)</label><input id="file" type="file">
 <button id="create">Guardar con llave</button><div id="createMsg" class="msg" role="status"></div><div id="createOut"></div></section>
 
 <section><h2>3. Añadir una caja que me enviaron</h2>
-<input id="boxFile" type="file" accept=".qsello-caja"><button id="import">Añadir la caja</button>
+<input id="boxFile" type="file" accept=".qsello-caja">
+<label for="boxCode">El código de la caja que te dice quien la creó</label><input id="boxCode" autocomplete="off" placeholder="0000-0000-0000-0000">
+<button id="import">Añadir la caja</button>
 <div id="importMsg" class="msg" role="status"></div>
-<ul id="boxList"></ul><div id="damaged" class="msg error"></div></section>
+<ul id="boxList"></ul><div id="damaged" class="msg error"></div>
+<details><summary>Volver a descargar una caja para enviarla</summary>
+<label for="sendBox">¿Qué caja?</label><select id="sendBox"></select>
+<button id="send">Preparar el archivo</button><div id="sendMsg" class="msg" role="status"></div><div id="sendOut"></div></details></section>
 
 <section><h2>4. Quiero abrir una caja</h2>
 <label for="askBox">¿Qué caja?</label><select id="askBox"></select>
@@ -630,8 +692,8 @@ PAGE = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name=
 <details><summary>Alguien ya no está o perdió su contraseña: cambiar de personas</summary>
 <p>En vez de abrir, se vuelve a guardar para tres tarjetas. Usa el permiso y la contraseña de arriba.</p>
 <label for="newCards">Las 3 tarjetas de ahora</label><input id="newCards" type="file" multiple accept=".qsello-tarjeta">
+<p>Escribe el código que te lea cada persona.</p>
 <ul id="newList"></ul>
-<label><input id="newChecked" type="checkbox"> He comparado cada código con esa persona</label>
 <button id="reseal">Volver a guardar</button><div id="resealMsg" class="msg" role="status"></div><div id="resealOut"></div></details></section>
 
 <section><h2>7. Que no se pierda</h2>
@@ -642,7 +704,7 @@ PAGE = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name=
 <label for="notices">Avisos que me han enviado</label><input id="notices" type="file" multiple accept=".qsello-sigo">
 <button id="seen">Anotarlos</button><div id="aliveMsg" class="msg" role="status"></div><div id="aliveOut"></div>
 <details><summary>Quitar una caja de este ordenador</summary>
-<p>Sirve para las cajas antiguas. No se puede deshacer: solo volvería si alguien te envía otra vez el archivo.</p>
+<p>Sirve para las cajas antiguas o dañadas. No se puede deshacer: solo volvería si alguien te envía otra vez el archivo.</p>
 <label for="removeBox">¿Qué caja?</label><select id="removeBox"></select>
 <label><input id="removeSure" type="checkbox"> Sé que se borra de este ordenador</label>
 <button id="remove">Quitar</button><div id="removeMsg" class="msg" role="status"></div></details></section>
@@ -688,7 +750,7 @@ async function refresh() {
   if (me) $("cardInfo").textContent = me.name + ". Tu código: " + me.code;
   const list = await call("/api/list");
   $("boxList").replaceChildren(...list.boxes.map(b => {
-    const item = el("li", {textContent: b.name + " (" + b.created + ")" + (b.replaced ? " — SUSTITUIDA" : "") + ". Código de la caja: " + b.code +
+    const item = el("li", {textContent: b.name + " (" + b.created + ")" + (b.replaced ? " — ANTIGUA: " + b.replaced + " la volvió a guardar (si no te lo esperabas, llámale)" : "") + ". Código de la caja: " + b.code +
       ". Pueden abrir 2 de: " + b.people.map(p => p.name).join(", ") + (b.me ? ". Tú eres " + b.me + "." : ". Tú no estás en ella.")});
     const late = b.people.filter(p => p.overdue).map(p => p.name), list = el("ul", {});
     list.append(...b.people.map(p => el("li", {textContent: (p.overdue ? "⚠️ " : p.checked ? "✅ " : "🕓 ") + p.name + ": " + ago(p)})));
@@ -697,10 +759,11 @@ async function refresh() {
     return item;
   }));
   $("damaged").textContent = list.damaged.length ? "Hay cajas dañadas: " + list.damaged.join(", ") + ". Pide que te las envíen otra vez." : "";
-  const mine = list.boxes.filter(b => b.me && !b.replaced);
-  for (const [id, items] of [["askBox", mine], ["openBox", list.boxes.filter(b => b.me && b.waiting)], ["aliveBox", mine], ["removeBox", list.boxes]]) {
+  const all = [...list.boxes].sort((a, b) => !!a.replaced - !!b.replaced), mine = all.filter(b => b.me);
+  const broken = list.damaged.map(id => ({id, name: "Caja dañada " + id, created: "no se puede leer"}));
+  for (const [id, items] of [["askBox", mine], ["openBox", mine.filter(b => b.waiting)], ["aliveBox", mine], ["sendBox", all], ["removeBox", [...all, ...broken]]]) {
     const chosen = $(id).value;
-    $(id).replaceChildren(...items.map(b => el("option", {value: b.id, textContent: b.name + " (" + b.created + ")"})));
+    $(id).replaceChildren(...items.map(b => el("option", {value: b.id, textContent: b.name + " (" + b.created + ")" + (b.replaced ? " — antigua" : "")})));
     if (items.some(b => b.id === chosen)) $(id).value = chosen;
   }
 }
@@ -713,44 +776,50 @@ action("makeCard", "cardMsg", async () => {
 action("getCard", "cardMsg", async () => { offer("cardOut", await call("/api/card")); return "Envía este archivo a quien vaya a guardar el documento y dile tu código."; });
 action("checkMe", "cardMsg", async () => { await call("/api/check", {password: $("pc").value}); $("pc").value = ""; return "Tu contraseña funciona."; });
 
-function cardPicker(input, list, box, msg) {
-  let data = [];
+function cardPicker(input, list, msg) {
+  let data = [], typed = [];
   $(input).addEventListener("change", async () => {
-    data = []; $(list).replaceChildren(); $(box).checked = false; say(msg, "", true);
+    data = []; typed = []; $(list).replaceChildren(); say(msg, "", true);
     try {
       for (const f of $(input).files) {
         if (f.size > 64 * 1024) throw new Error(f.name + " no es una tarjeta.");
         const one = await toBase64(f), info = await call("/api/readcard", {data: one});
-        data.push(one); $(list).append(el("li", {textContent: info.name + ": " + info.code}));
+        const item = el("li", {textContent: info.name + (info.mine ? " (tu tarjeta)" : "")});
+        const box = info.mine ? null : el("input", {autocomplete: "off", placeholder: "Código que te lee " + info.name, ariaLabel: "Código que te lee " + info.name});
+        if (box) item.append(box);
+        data.push(one); typed.push(box); $(list).append(item);
       }
-    } catch (e) { data = []; say(msg, e.message, false); }
+    } catch (e) { data = []; typed = []; say(msg, e.message, false); }
   });
   return () => {
     if (data.length !== 3) throw new Error("Elige las 3 tarjetas.");
-    if (!$(box).checked) throw new Error("Compara primero los códigos y marca la casilla.");
-    return data;
+    return {cards: data, codes: typed.map(box => box ? box.value : "")};
   };
 }
-const createCards = cardPicker("cards", "cardList", "checked", "createMsg");
-const nextCards = cardPicker("newCards", "newList", "newChecked", "resealMsg");
+const createCards = cardPicker("cards", "cardList", "createMsg");
+const nextCards = cardPicker("newCards", "newList", "resealMsg");
 const readFiles = (id, what) => Promise.all([...$(id).files].map(f => {
   if (f.size > 64 * 1024) throw new Error(f.name + " no es " + what + ".");
   return toBase64(f);
 }));
 action("create", "createMsg", async () => {
-  const cards = createCards();
+  const people = createCards();
   const f = $("file").files[0];
   if (f && $("text").value) throw new Error("Usa el texto o el archivo, no los dos.");
   if (f && f.size > 5 * 1024 * 1024) throw new Error("El archivo pasa de 5 MB.");
   const data = await toBase64(f || new Blob([$("text").value]));
-  const d = await call("/api/create", {name: $("name").value, data, filename: f ? f.name : null, cards});
+  const d = await call("/api/create", {name: $("name").value, data, filename: f ? f.name : null, ...people});
   $("text").value = ""; $("file").value = ""; offer("createOut", d.file); await refresh();
   return "Guardado. Envía este archivo a las 3 personas y diles el código de la caja: " + d.code;
 });
 action("import", "importMsg", async () => {
-  await call("/api/import", {data: await fileData("boxFile", "el archivo de la caja")});
-  $("boxFile").value = ""; await refresh();
-  return "Añadida. Comprueba su código con quien la creó.";
+  await call("/api/import", {data: await fileData("boxFile", "el archivo de la caja"), code: $("boxCode").value});
+  $("boxFile").value = ""; $("boxCode").value = ""; await refresh();
+  return "Añadida: el código coincide.";
+});
+action("send", "sendMsg", async () => {
+  offer("sendOut", await call("/api/export", {id: $("sendBox").value}));
+  return "Envía este archivo y di el código de la caja (está en la lista de arriba).";
 });
 action("ask", "askMsg", async () => {
   offer("askOut", await call("/api/request", {id: $("askBox").value, reason: $("reason").value, password: $("askPw").value}));
@@ -792,7 +861,7 @@ action("restore", "cardMsg", async () => {
   return "Recuperada. Añade de nuevo tus cajas (paso 3).";
 });
 action("reseal", "resealMsg", async () => {
-  const d = await call("/api/reseal", {id: $("openBox").value, permits: await readFiles("permits", "un permiso"), password: $("openPw").value, cards: nextCards()});
+  const d = await call("/api/reseal", {id: $("openBox").value, permits: await readFiles("permits", "un permiso"), password: $("openPw").value, ...nextCards()});
   $("openPw").value = ""; $("permits").value = ""; offer("resealOut", d.file); await refresh();
   return "Guardado de nuevo. Envía la caja a las 3 personas (código " + d.code + ") y pide a las de antes que quiten la antigua (paso 7): con 2 de ellas todavía se abre.";
 });
@@ -841,7 +910,8 @@ class Handler(base.Handler):
             if path == "/api/seen":
                 return {"names": note_alive(root, _unb64_list(body.get("notices")))}
             if path == "/api/reseal":
-                box = reseal_for(root, body.get("id"), _unb64_list(body.get("permits")), body.get("password"), _unb64_list(body.get("cards")))
+                box = reseal_for(root, body.get("id"), _unb64_list(body.get("permits")), body.get("password"), _unb64_list(body.get("cards")),
+                                 body.get("codes"))
                 _, _, _, hd = _open_box_files(root, box)
                 return {"id": box, "code": box_code(hd), "file": export_box(root, box)}
             if path == "/api/remove":
@@ -849,17 +919,20 @@ class Handler(base.Handler):
                 return {}
             if path == "/api/readcard":
                 card = read_card(_unb64(body.get("data")))
-                return {"name": card["nombre"], "code": card_code(card)}
+                mine = my_card(root)  # el código de otra persona no se enseña: hay que escribir el que ella lee
+                return {"name": card["nombre"], "mine": bool(mine and mine["custodia"] == card["custodia"] and mine["firma"] == card["firma"])}
             if path == "/api/create":
                 filename = body.get("filename") if isinstance(body.get("filename"), str) else None
-                box = create_box(root, body.get("name"), _unb64(body.get("data")), filename, _unb64_list(body.get("cards")))
+                box = create_box(root, body.get("name"), _unb64(body.get("data")), filename, _unb64_list(body.get("cards")), body.get("codes"))
                 _, _, _, hd = _open_box_files(root, box)
                 return {"id": box, "code": box_code(hd), "file": export_box(root, box)}
             if path == "/api/list":
                 boxes, damaged = list_boxes(root)
                 return {"boxes": boxes, "damaged": damaged}
             if path == "/api/import":
-                return {"id": import_box(root, _unb64(body.get("data")))}
+                return {"id": import_box(root, _unb64(body.get("data")), body.get("code"))}
+            if path == "/api/export":
+                return export_box(root, body.get("id"))
             if path == "/api/request":
                 return ask_to_open(root, body.get("id"), body.get("reason"), body.get("password"))
             if path == "/api/preview":

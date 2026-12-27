@@ -25,6 +25,15 @@ def data(download: dict) -> bytes:
     return base64.b64decode(download["data"])
 
 
+def codes(cards):
+    """Lo que cada persona leería por teléfono."""
+    return [app.card_code(app.read_card(c)) for c in cards]
+
+
+def code_of(root, box):
+    return app.box_code(app._open_box_files(root, box)[3])
+
+
 @pytest.fixture(scope="module")
 def people(tmp_path_factory):
     """(carpetas, contraseñas, tarjetas) de tres ordenadores distintos."""
@@ -40,10 +49,10 @@ def world(people, tmp_path):
     """Ana guarda el documento; las tres reciben la caja."""
     originals, words, cards = people
     roots = [Path(shutil.copytree(r, tmp_path / n)) for r, n in zip(originals, NAMES, strict=True)]
-    box = app.create_box(roots[0], "Familia", DOCUMENT, None, cards)
+    box = app.create_box(roots[0], "Familia", DOCUMENT, None, cards, codes(cards))
     sent = data(app.export_box(roots[0], box))
     for root in roots[1:]:
-        assert app.import_box(root, sent) == box
+        assert app.import_box(root, sent, code_of(roots[0], box)) == box
     return roots, words, cards, box, sent
 
 
@@ -130,7 +139,7 @@ def test_an_outsider_cannot_ask(world, tmp_path):
     roots, words, cards, box, sent = world
     stranger, word = tmp_path / "otro", secrets.token_urlsafe(12)
     app.create_identity(stranger, "Ana", word)  # se llama igual, pero sus claves son otras
-    app.import_box(stranger, sent)
+    app.import_box(stranger, sent, code_of(roots[0], box))
     with pytest.raises(app.Friendly, match="no está en esta caja"):
         app.ask_to_open(stranger, box, "x", word)
     with pytest.raises(app.Friendly, match="no está en esta caja"):
@@ -169,7 +178,7 @@ def test_the_same_card_twice_is_refused(people, tmp_path):
     twin = json.dumps(json.loads(cards[0]) | {"nombre": "Otra"}).encode()
     for bad, message in (([cards[0], twin, cards[2]], "misma persona"), ([cards[0], cards[0], cards[2]], "nombre distinto"), (cards[:2], "3 personas")):
         with pytest.raises(app.Friendly, match=message):
-            app.create_box(tmp_path, "x", DOCUMENT, None, bad)
+            app.create_box(tmp_path, "x", DOCUMENT, None, bad, ["", "", ""])
     assert not (tmp_path / "cajas").exists()
 
 
@@ -202,7 +211,7 @@ def test_a_tampered_box_is_not_added(world, tmp_path, change):
     sent = world[4]
     other = tmp_path / "nuevo"
     with pytest.raises(app.Friendly):
-        app.import_box(other, rezip(sent, change))
+        app.import_box(other, rezip(sent, change), code_of(world[0][0], world[3]))
     assert not (other / "cajas").exists() or not any((other / "cajas").iterdir())
 
 
@@ -222,16 +231,16 @@ def test_a_box_that_lets_one_person_open_is_refused(people, tmp_path):
         for name in app.BOX_FILES:
             z.writestr(name, (tmp_path / name).read_bytes())
     with pytest.raises(app.Friendly, match="no es de fiar"):
-        app.import_box(tmp_path / "victima", blob.getvalue())
+        app.import_box(tmp_path / "victima", blob.getvalue(), "0")
 
 
 def test_a_damaged_box_is_shown_and_repaired_by_adding_it_again(world):
     roots, _, _, box, sent = world
     with pytest.raises(app.Friendly, match="ya está"):
-        app.import_box(roots[1], sent)
+        app.import_box(roots[1], sent, code_of(roots[0], box))
     (roots[1] / "cajas" / box / "documento.qsel").write_bytes(b"roto")
     assert app.list_boxes(roots[1]) == ([], [box])
-    assert app.import_box(roots[1], sent) == box
+    assert app.import_box(roots[1], sent, code_of(roots[0], box)) == box
     assert [b["id"] for b in app.list_boxes(roots[1])[0]] == [box]
 
 
@@ -260,10 +269,13 @@ def test_the_whole_round_through_the_two_web_pages(tmp_path):
         for i, name in enumerate(NAMES):
             ok(i, "/api/identity", {"name": name, "password": words[i]})
         cards = [ok(i, "/api/card")["data"] for i in range(3)]
-        assert ok(0, "/api/readcard", {"data": cards[1]})["code"] == ok(1, "/api/me")["card"]["code"]
-        made = ok(0, "/api/create", {"name": "Web", "data": base64.b64encode(DOCUMENT).decode(), "cards": cards})
+        assert ok(0, "/api/readcard", {"data": cards[1]}) == {"name": "Bea", "mine": False}  # el código ajeno no se enseña
+        assert ok(0, "/api/readcard", {"data": cards[0]}) == {"name": "Ana", "mine": True}
+        read_aloud = [ok(i, "/api/me")["card"]["code"] for i in range(3)]
+        made = ok(0, "/api/create", {"name": "Web", "data": base64.b64encode(DOCUMENT).decode(), "cards": cards, "codes": ["", *read_aloud[1:]]})
+        assert ok(0, "/api/export", {"id": made["id"]})["filename"] == made["file"]["filename"]
         for i in (1, 2):
-            ok(i, "/api/import", {"data": made["file"]["data"]})
+            ok(i, "/api/import", {"data": made["file"]["data"], "code": made["code"].lower()})
             assert ok(i, "/api/list")["boxes"][0]["code"] == made["code"]
         request = ok(1, "/api/request", {"id": made["id"], "reason": "prueba", "password": words[1]})["data"]
         assert ok(2, "/api/preview", {"data": request})["who"] == "Bea"
@@ -291,7 +303,7 @@ def test_my_keys_come_back_on_a_new_computer(world, tmp_path):
     assert words[1].encode() not in copy
     new = tmp_path / "portatil-nuevo"
     assert app.import_identity(new, copy, words[1])["nombre"] == "Bea"
-    app.import_box(new, sent)
+    app.import_box(new, sent, code_of(roots[0], box))
     part = data(app.give_permission(new, ask(world, 0), words[1]))  # el ordenador nuevo sirve de verdad
     assert data(app.open_with(roots[0], box, [part], words[0])) == DOCUMENT
     with pytest.raises(app.Friendly, match="no se sustituye"):
@@ -378,27 +390,27 @@ def test_changing_a_person_needs_the_quorum_and_gives_a_new_box(world, tmp_path)
     now = [cards[0], cards[1], data(app.export_card(dora))]  # Carla sale, entra Dora
 
     with pytest.raises(app.Friendly, match="Primero pide abrir"):
-        app.reseal_for(roots[0], box, [b"{}"], words[0], now)
+        app.reseal_for(roots[0], box, [b"{}"], words[0], now, codes(now))
     request = ask(world, 0)
     mine = (roots[0] / "cajas" / box / "mia.part").read_bytes()
     with pytest.raises(app.Friendly, match="Todavía no se abre"):
-        app.reseal_for(roots[0], box, [mine], words[0], now)
+        app.reseal_for(roots[0], box, [mine], words[0], now, codes(now))
     assert sorted(p.name for p in (roots[0] / "cajas").iterdir()) == [box]  # un intento fallido no deja nada
 
-    new = app.reseal_for(roots[0], box, [permit(world, request, 1)], words[0], now)
+    new = app.reseal_for(roots[0], box, [permit(world, request, 1)], words[0], now, codes(now))
     assert new != box
     stored = b"".join(p.read_bytes() for p in roots[0].rglob("*") if p.is_file())
     assert DOCUMENT not in stored
     flags = {b["id"]: b["replaced"] for b in app.list_boxes(roots[0])[0]}
-    assert flags == {box: True, new: False}
+    assert flags == {box: "Ana", new: None}
 
-    app.import_box(dora, data(app.export_box(roots[0], new)))
+    app.import_box(dora, data(app.export_box(roots[0], new)), code_of(roots[0], new))
     request = data(app.ask_to_open(dora, new, "soy la nueva", word))
     part = data(app.give_permission(roots[0], request, words[0]))
     assert data(app.open_with(dora, new, [part], word)) == DOCUMENT
     with pytest.raises(app.Friendly, match="No tienes la caja"):
         app.show_request(roots[2], request)  # Carla no la tiene...
-    app.import_box(roots[2], data(app.export_box(roots[0], new)))
+    app.import_box(roots[2], data(app.export_box(roots[0], new)), code_of(roots[0], new))
     with pytest.raises(app.Friendly, match="no está en esta caja"):
         app.give_permission(roots[2], request, words[2])  # ...y aunque la consiga, no sirve para ella
 
@@ -426,7 +438,8 @@ def test_the_new_actions_work_from_the_page(world, tmp_path):
         assert ok(2, "/api/restore", {"data": copy, "password": words[1]}) == {}
         request = ok(0, "/api/request", {"id": box, "reason": "cambio", "password": words[0]})["data"]
         part = ok(1, "/api/permit", {"data": request, "password": words[1]})["data"]
-        made = ok(0, "/api/reseal", {"id": box, "permits": [part], "password": words[0], "cards": [base64.b64encode(c).decode() for c in cards]})
+        made = ok(0, "/api/reseal", {"id": box, "permits": [part], "password": words[0], "cards": [base64.b64encode(c).decode() for c in cards],
+                                     "codes": codes(cards)})
         assert made["id"] != box and made["file"]["filename"].endswith(".qsello-caja")
     finally:
         for server in servers:
@@ -445,5 +458,120 @@ def test_a_box_is_only_removed_when_asked_and_confirmed(world, tmp_path):
     app.remove_box(roots[1], box, True)
     assert app.list_boxes(roots[1])[0] == [] and (roots[1] / "yo").is_dir()
     assert [b["id"] for b in app.list_boxes(roots[0])[0]] == [box]  # la de Ana sigue
-    app.import_box(roots[1], sent)
+    app.import_box(roots[1], sent, code_of(roots[0], box))
     assert [b["id"] for b in app.list_boxes(roots[1])[0]] == [box]
+
+
+# ------------------------------------------------------------------------------------------------ suplantación, contraseñas, cortes y caja antigua
+def test_a_swapped_card_is_refused_because_the_code_read_aloud_does_not_match(world, people, tmp_path):
+    roots, _, cards, box, _ = world
+    app.create_identity(tmp_path / "intruso", "Bea", secrets.token_urlsafe(12))
+    swapped = [cards[0], data(app.export_card(tmp_path / "intruso")), cards[2]]
+    with pytest.raises(app.Friendly, match="de Bea no coincide"):
+        app.create_box(roots[0], "Trampa", DOCUMENT, None, swapped, codes(cards))  # Bea lee SU código
+    for missing in (None, [], ["", "", ""]):
+        with pytest.raises(app.Friendly, match="código"):
+            app.create_box(roots[0], "Trampa", DOCUMENT, None, cards, missing)
+    assert [p.name for p in (roots[0] / "cajas").iterdir()] == [box]
+
+
+def test_the_code_may_be_typed_loosely_but_not_wrongly():
+    real = "0A1B-2C3D-4E5F-6071"
+    for typed in (real, real.lower(), "0a1b 2c3d 4e5f 6071", "oAlB2C3D4E5F6O7I"):
+        assert app._same_code(typed, real)
+    for typed in ("", "0A1B-2C3D-4E5F-6072", "0A1B", real + "0", None, 7):
+        assert not app._same_code(typed, real)
+
+
+def test_a_box_is_not_added_without_its_code(world, tmp_path):
+    sent = world[4]
+    for code in (None, "", "0000-0000-0000-0000"):
+        with pytest.raises(app.Friendly, match="código de la caja"):
+            app.import_box(tmp_path / "nuevo", sent, code)
+    assert not any((tmp_path / "nuevo" / "cajas").iterdir())
+
+
+@pytest.mark.parametrize("word", ["aaaaaaaaaaaa", "123456789012", "qwertyuiopas", "abcabcabcabc", "passwordpassword", "contraseña123", " " * 12,
+                                  "Carlota2026!", "iloveyou1234", "ABCDEFGHIJKL", "1qaz2wsx3edc", "hola hola hola"])
+def test_guessable_passwords_are_refused(tmp_path, word):
+    with pytest.raises(app.Friendly, match="adivinaría"):
+        app.create_identity(tmp_path, "Carlota", word)
+    assert not (tmp_path / "yo").exists()
+
+
+@pytest.mark.parametrize("word", ["el gato verde duerme", "Mi abuela hacía arepas", "camión-lluvia-tres-patos", "K7#mPq2v!Xz9",
+                                  "tres tristes tigres 1987", "contraseña del camión", "cuatro sillas junto al mar"])
+def test_reasonable_passwords_are_accepted(word):
+    assert app.base.weak_password(word, "Carlota") is None
+
+
+def test_a_cut_while_asking_leaves_no_half_request(world, monkeypatch):
+    roots, words, _, box, _ = world
+
+    def cut(*_a, **_k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(app.keys, "save_secret", cut)
+    with pytest.raises(KeyboardInterrupt):
+        ask(world, 0)
+    assert not app.list_boxes(roots[0])[0][0]["waiting"]
+    with pytest.raises(app.Friendly, match="Primero pide abrir"):
+        app.open_with(roots[0], box, [b"x"], words[0])
+
+
+def test_a_cut_while_removing_leaves_the_box_gone_not_broken(world, monkeypatch):
+    roots, _, _, box, _ = world
+    monkeypatch.setattr(app.shutil, "rmtree", lambda *_a, **_k: None)  # el corte llega antes de borrar nada
+    app.remove_box(roots[1], box, True)
+    assert app.list_boxes(roots[1]) == ([], [])
+    monkeypatch.undo()
+    app.import_box(roots[1], world[4], code_of(roots[0], box))
+    app.remove_box(roots[1], box, True)
+    assert not list((roots[1] / "cajas").iterdir())  # la siguiente vez también se lleva los restos
+
+
+def replaced_on(root, box):
+    return next(b["replaced"] for b in app.list_boxes(root)[0] if b["id"] == box)
+
+
+def resealed(world, tmp_path):
+    """Ana, con permiso de Bea, cambia a Carla por Dora."""
+    roots, words, cards, box, _ = world
+    app.create_identity(tmp_path / "dora", "Dora", secrets.token_urlsafe(12))
+    now = [cards[0], cards[1], data(app.export_card(tmp_path / "dora"))]
+    new = app.reseal_for(roots[0], box, [permit(world, ask(world, 0), 1)], words[0], now, codes(now))
+    return new, data(app.export_box(roots[0], new))
+
+
+def test_the_others_see_the_old_box_marked_but_can_still_open_it(world, tmp_path):
+    roots, words, _, box, _ = world
+    new, sent = resealed(world, tmp_path)
+    assert replaced_on(roots[2], box) is None
+    app.import_box(roots[2], sent, code_of(roots[0], new))
+    assert replaced_on(roots[2], box) == "Ana" and replaced_on(roots[2], new) is None
+    request = data(app.ask_to_open(roots[2], box, "no me fío del cambio", words[2]))  # una sola persona no puede inutilizarla
+    assert data(app.open_with(roots[2], box, [permit(world, request, 1)], words[2])) == DOCUMENT
+
+
+def forge(files, **change):
+    files["sustituye.json"] = json.dumps(json.loads(files["sustituye.json"]) | change).encode()
+
+
+@pytest.mark.parametrize("change", [
+    {"firma": "00"}, {"firma": "zz"}, {"quien": "0" * 64}, {"antigua": "0" * 64}, {"tipo": "otro"}, {"v": 2}, {"antigua": None}, {"extra": 1},
+])
+def test_a_false_replacement_note_marks_nothing(world, tmp_path, change):
+    roots, _, _, box, _ = world
+    new, sent = resealed(world, tmp_path)
+    app.import_box(roots[2], rezip(sent, lambda f: forge(f, **change)), code_of(roots[0], new))
+    assert replaced_on(roots[2], box) is None
+
+
+def test_a_note_cannot_be_moved_to_another_box(world, tmp_path):
+    roots, _, cards, box, _ = world
+    _, sent = resealed(world, tmp_path)
+    note = zipfile.ZipFile(io.BytesIO(sent)).read("sustituye.json")
+    other = app.create_box(roots[0], "Otra", b"otro documento", None, cards, codes(cards))
+    moved = rezip(data(app.export_box(roots[0], other)), lambda f: f.update({"sustituye.json": note}))
+    app.import_box(roots[2], moved, code_of(roots[0], other))
+    assert replaced_on(roots[2], box) is None
