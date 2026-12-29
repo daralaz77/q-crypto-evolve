@@ -361,6 +361,11 @@ def _people(root: Path, cards: list[bytes], proofs: object) -> tuple[list[dict],
         raise Friendly("Cada persona necesita un nombre distinto.")
     if len({p["custodia"] for p in people}) != GUARDIANS or len({p["firma"] for p in people}) != GUARDIANS:
         raise Friendly("Hay dos tarjetas de la misma persona: quien tenga las dos partes abriría sola.")
+    for person in people:  # una clave con la forma correcta pero inservible se nota aquí, con el nombre de su dueña
+        try:
+            SUITE.encapsulate(bytes.fromhex(person["custodia"]))
+        except (QCEError, ValueError) as exc:
+            raise Friendly(f"La tarjeta de {person['nombre']} está dañada. Pídele que te la envíe otra vez.") from exc
     if not isinstance(proofs, list) or len(proofs) != GUARDIANS:
         raise Friendly("Escribe el código que te lee cada persona, o la frase que acordaste con ella.")
     mine, phrases = my_card(root), {}
@@ -388,12 +393,8 @@ def _new_box(root: Path, name: str, filename: str | None, people: list[dict], ph
     work = Path(tempfile.mkdtemp(prefix=".creando-", dir=root / "cajas"))
     try:
         keys.save_public(work / "emisor.pub", keys.EMISOR, LEVEL, sender.public_bytes)
-        try:
-            hd = seal_into(work / "documento.qsel", sender,
-                           [envelope.Group("guardianes", QUORUM, tuple(bytes.fromhex(p["custodia"]) for p in people))],
-                           [bytes.fromhex(p["firma"]) for p in people])
-        except ValueError as exc:
-            raise Friendly("Una de las tarjetas está dañada.") from exc
+        hd = seal_into(work / "documento.qsel", sender, [envelope.Group("guardianes", QUORUM, tuple(bytes.fromhex(p["custodia"]) for p in people))],
+                       [bytes.fromhex(p["firma"]) for p in people])
         meta = {"nombre": name, "creada": time.strftime("%Y-%m-%d %H:%M"), "archivo": filename, "personas": people}
         atomic_write(work / "caja.json", json.dumps(meta, ensure_ascii=False).encode(), 0o600)
         if phrases:  # el mismo acuerdo sirve a la vuelta: cada persona reconoce la caja con SU frase
@@ -712,7 +713,17 @@ PAGE = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name=
 <p>Un documento que <b>nadie puede abrir solo</b>. Cada persona usa su ordenador y su contraseña no sale de él.</p>
 <p class="aviso">Modo práctica. No pongas aquí secretos reales: es un laboratorio sin revisión externa. Los archivos que se envían no llevan contraseñas, pero alguien podría cambiarlos por el camino: <b>comparen siempre los códigos por teléfono o en persona</b>.</p>
 
-<section><h2>1. Mi tarjeta (una sola vez)</h2>
+<nav aria-label="¿Qué quieres hacer?"><p><b>¿Qué quieres hacer?</b></p>
+<button data-task="card">Mi tarjeta</button>
+<button data-task="keep">Guardar un documento</button>
+<button data-task="received">Me enviaron una caja</button>
+<button data-task="open">Quiero abrir</button>
+<button data-task="permit">Me piden permiso</button>
+<button data-task="safe">Que no se pierda</button>
+<button data-task="all">Verlo todo</button>
+<p id="hint" role="status"></p></nav>
+
+<section data-tasks="card" hidden><h2>1. Mi tarjeta (una sola vez)</h2>
 <div id="noCard"><label for="myName">Tu nombre</label><input id="myName" maxlength="40">
 <label for="p1">Contraseña (mínimo 12; sirve una frase)</label><input id="p1" type="password" autocomplete="new-password">
 <label for="p2">Repítela</label><input id="p2" type="password" autocomplete="new-password">
@@ -730,7 +741,7 @@ PAGE = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name=
 <p>Si se rompe este ordenador, sin copia pierdes tu parte. Guárdala en otro sitio (una memoria USB). Usa la contraseña de arriba.</p></div>
 <div id="cardMsg" class="msg" role="status"></div><div id="cardOut"></div></section>
 
-<section><h2>2. Guardar un documento para tres personas</h2>
+<section data-tasks="keep" hidden><h2>2. Guardar un documento para tres personas</h2>
 <label for="cards">Elige las 3 tarjetas que te han enviado</label><input id="cards" type="file" multiple accept=".qsello-tarjeta">
 <p>Para saber que cada tarjeta es suya, escribe el código que te lea por teléfono o en persona (lo ve en su paso 1). Si no podéis hablar,
 escribe la frase que acordasteis de antes. <b>Un código que te llegue por el mismo chat que el archivo no prueba nada.</b></p>
@@ -740,7 +751,7 @@ escribe la frase que acordasteis de antes. <b>Un código que te llegue por el mi
 <label for="file">…o elige un archivo (máximo 5 MB)</label><input id="file" type="file">
 <button id="create">Guardar con llave</button><div id="createMsg" class="msg" role="status"></div><div id="createOut"></div></section>
 
-<section><h2>3. Añadir una caja que me enviaron</h2>
+<section data-tasks="received" hidden><h2>3. Añadir una caja que me enviaron</h2>
 <input id="boxFile" type="file" accept=".qsello-caja">
 <label for="boxCode">El código de la caja que te dice quien la creó, o vuestra frase acordada</label><input id="boxCode" autocomplete="off">
 <button id="import">Añadir la caja</button>
@@ -750,19 +761,19 @@ escribe la frase que acordasteis de antes. <b>Un código que te llegue por el mi
 <label for="sendBox">¿Qué caja?</label><select id="sendBox"></select>
 <button id="send">Preparar el archivo</button><div id="sendMsg" class="msg" role="status"></div><div id="sendOut"></div></details></section>
 
-<section><h2>4. Quiero abrir una caja</h2>
+<section data-tasks="open" hidden><h2>4. Quiero abrir una caja</h2>
 <label for="askBox">¿Qué caja?</label><select id="askBox"></select>
 <label for="reason">¿Para qué?</label><input id="reason" maxlength="200">
 <label for="askPw">Tu contraseña</label><input id="askPw" type="password" autocomplete="off">
 <button id="ask">Crear la petición</button><div id="askMsg" class="msg" role="status"></div><div id="askOut"></div></section>
 
-<section><h2>5. Me piden permiso</h2>
+<section data-tasks="permit" hidden><h2>5. Me piden permiso</h2>
 <label for="reqFile">La petición que me enviaron</label><input id="reqFile" type="file" accept=".qsello-peticion">
 <div id="reqInfo" class="aviso" hidden></div>
 <label for="permitPw">Tu contraseña (solo si quieres decir que sí)</label><input id="permitPw" type="password" autocomplete="off">
 <button id="permit" disabled>Dar mi permiso</button><div id="permitMsg" class="msg" role="status"></div><div id="permitOut"></div></section>
 
-<section><h2>6. Ya me dieron permiso: abrir</h2>
+<section data-tasks="open" hidden><h2>6. Ya me dieron permiso: abrir</h2>
 <label for="openBox">¿Qué caja?</label><select id="openBox"></select>
 <label for="permits">El permiso que me enviaron</label><input id="permits" type="file" multiple accept=".qsello-permiso">
 <label for="openPw">Tu contraseña</label><input id="openPw" type="password" autocomplete="off">
@@ -774,7 +785,7 @@ escribe la frase que acordasteis de antes. <b>Un código que te llegue por el mi
 <ul id="newList"></ul>
 <button id="reseal">Volver a guardar</button><div id="resealMsg" class="msg" role="status"></div><div id="resealOut"></div></details></section>
 
-<section><h2>7. Que no se pierda</h2>
+<section data-tasks="safe" hidden><h2>7. Que no se pierda</h2>
 <p>Si <b>dos personas</b> pierden sus llaves o su contraseña, el documento se pierde para siempre. De vez en cuando, que cada una avise.</p>
 <label for="aliveBox">¿Qué caja?</label><select id="aliveBox"></select>
 <label for="alivePw">Tu contraseña</label><input id="alivePw" type="password" autocomplete="off">
@@ -822,11 +833,28 @@ function ago(p) {
   const t = p.days === 0 ? "hoy" : p.days === 1 ? "ayer" : "hace " + p.days + " días";
   return p.checked ? "dio señales " + t : "sin noticias desde que se guardó (" + t + ")";
 }
+let task = "";
+function show(wanted) {
+  task = wanted;
+  document.querySelectorAll("section").forEach(s => { s.hidden = !(wanted === "all" || s.dataset.tasks === wanted); });
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.task === wanted)));
+}
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => show(b.dataset.task)));
+function hint(me, list) {
+  const waiting = list.boxes.find(b => b.me && b.waiting);
+  if (waiting) return "Pediste abrir «" + waiting.name + "». Cuando te envíen el permiso, pulsa «Quiero abrir».";
+  if (list.damaged.length) return "Hay una caja dañada: mira «Me enviaron una caja».";
+  const forgotten = list.boxes.find(b => !b.replaced && b.people.filter(p => p.overdue).length > 1);
+  if (forgotten) return "Hace mucho que no se sabe de dos personas de «" + forgotten.name + "»: pulsa «Que no se pierda».";
+  if (!me && !list.boxes.length) return "Si vas a ser una de las tres personas, empieza por «Mi tarjeta». Si solo vas a guardar el documento, «Guardar un documento».";
+  return list.boxes.length ? "Todo en orden." : "Envía tu tarjeta a quien vaya a guardar el documento. Cuando te mande la caja, pulsa «Me enviaron una caja».";
+}
 async function refresh() {
   const me = (await call("/api/me")).card;
   $("noCard").hidden = !!me; $("hasCard").hidden = !me;
   if (me) $("cardInfo").textContent = me.name + ". Tu código: " + me.code;
   const list = await call("/api/list");
+  $("hint").textContent = hint(me, list);
   $("boxList").replaceChildren(...list.boxes.map(b => {
     const item = el("li", {textContent: b.name + " (" + b.created + ")" + (b.replaced ? " — ANTIGUA: " + b.replaced + " la volvió a guardar (si no te lo esperabas, llámale)" : "") + ". Código de la caja: " + b.code +
       ". Pueden abrir 2 de: " + b.people.map(p => p.name).join(", ") + (b.me ? ". Tú eres " + b.me + "." : ". Tú no estás en ella.")});
@@ -963,8 +991,8 @@ action("remove", "removeMsg", async () => {
   await call("/api/remove", {id: $("removeBox").value, sure: $("removeSure").checked}); $("removeSure").checked = false; await refresh();
   return "Quitada de este ordenador.";
 });
-refresh().catch(e => say("cardMsg", "Abre la página con la dirección completa que mostró la app.\\n" + e.message, false));
-</script></body></html>""".replace("@STYLE@", base.PAGE[base.PAGE.index("<style"):base.PAGE.index("</head>")].replace("</style>", "input[type=checkbox]{width:auto;margin-right:8px}</style>"))
+refresh().catch(e => say("hint", "Abre la página con la dirección completa que mostró la app.\\n" + e.message, false));
+</script></body></html>""".replace("@STYLE@", base.PAGE[base.PAGE.index("<style"):base.PAGE.index("</head>")].replace("</style>", "input[type=checkbox]{width:auto;margin-right:8px}nav button{margin:0 6px 6px 0}nav button[aria-pressed=true]{outline:3px solid #111;outline-offset:2px}</style>"))
 
 
 class Handler(base.Handler):

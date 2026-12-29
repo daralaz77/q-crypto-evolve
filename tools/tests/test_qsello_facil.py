@@ -4,9 +4,11 @@ import http.client
 import importlib.util
 import io
 import json
+import random
 import secrets
 import shutil
 import socket
+import string
 import threading
 import time
 import unicodedata
@@ -294,3 +296,98 @@ def test_check_copy_and_restore_work_from_the_page(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+# ------------------------------------------------------------------------------------------------ rechazos que la mutación encontró sin vigilar (tools/mutar_apps.py)
+@pytest.mark.parametrize("name,document,change,message", [
+    ("", DOCUMENT, None, "entre 1 y 40"),
+    ("x", b"", None, "vacío o pasa de 5 MB"),
+    ("x", bytes(app.MAX_DOCUMENT + 1), None, "vacío o pasa de 5 MB"),
+    ("x", DOCUMENT, "qwertyuiopas", "de Bea se adivinaría"),
+])
+def test_a_box_is_not_made_from_bad_input(tmp_path, name, document, change, message):
+    crew = people()
+    if change:
+        crew[1]["password"] = change
+    with pytest.raises(app.Friendly, match=message):
+        app.create_box(tmp_path, name, document, None, crew)
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_failure_while_saving_is_seen_and_leaves_nothing(tmp_path, monkeypatch):
+    def full_disk(*_a, **_k):
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(app.envelope, "seal", full_disk)
+    with pytest.raises(OSError, match="disco lleno"):
+        app.create_box(tmp_path, "x", DOCUMENT, None, people())
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("who,message", [
+    ([], "al menos una persona"), ("Ana", "al menos una persona"), ([{"index": 3, "password": "x"}], "Persona desconocida"),
+    ([{"index": True, "password": "x"}], "Persona desconocida"), ([{"index": 0, "password": None}], "Persona desconocida"),
+])
+def test_opening_needs_real_people(box, who, message):
+    root, _, ident = box
+    with pytest.raises(app.Friendly, match=message):
+        app.open_box(root, ident, who, "prueba")
+
+
+def test_a_changed_opening_key_is_reported(tmp_path):
+    crew = people()
+    ident = app.create_box(tmp_path, "x", DOCUMENT, None, crew)
+    path = tmp_path / ident
+    practice = (path / "practica.frase").read_text(encoding="utf-8")
+    (path / "apertura.key").unlink()
+    app.keys.save_secret(path / "apertura.key", app.keys.CUSTODIO, app.envelope.SUITES[app.LEVEL].generate().seed(), practice, app.LEVEL)
+    with pytest.raises(app.Friendly, match="han cambiado"):
+        app.open_box(tmp_path, ident, give(crew, 0, 1), "prueba")
+
+
+def test_the_page_refuses_a_body_that_is_too_big_or_not_an_object(tmp_path):
+    server = app.Server(tmp_path)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def post(body, length=None):
+        con = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+        con.putrequest("POST", "/api/list", skip_host=True)
+        con.putheader("Host", f"127.0.0.1:{server.server_port}")
+        con.putheader("X-QSello-Token", server.token)
+        con.putheader("Content-Length", str(len(body) if length is None else length))
+        con.endheaders(body)
+        r = con.getresponse()
+        out = r.status, json.loads(r.read())["error"]
+        con.close()
+        return out
+
+    try:
+        assert post(b"", app.MAX_BODY + 1) == (400, "El documento pasa de 5 MB.")
+        assert post(b"[]") == (400, "Petición no válida.")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("word,why", [
+    ("Maracaibo1999", "con un número"), ("gerardo2015!", "con un número"), ("1984orwellgeorge", "con un número"),
+    ("teamoparasiempre", "muy usada"), ("soy rosa de caracas", "lleva tu nombre"),
+])
+def test_general_rules_catch_more_than_the_known_examples(word, why):
+    assert why in app.weak_password(word, "Rosa")
+
+
+@pytest.mark.parametrize("word", ["el gato verde duerme", "camión-lluvia-tres-patos", "K7#mPq2v!Xz9", "tres tristes tigres 1987", "la rosaleda abre tarde"])
+def test_general_rules_do_not_reject_good_ones(word):
+    assert app.weak_password(word, "Rosa") is None
+
+
+def test_random_passwords_are_almost_never_rejected():
+    rng, letters = random.Random(7), string.ascii_letters + string.digits + "-_"
+    rejected = sum(app.weak_password("".join(rng.choice(letters) for _ in range(16)), "Ana") is not None for _ in range(20000))
+    assert rejected <= 2  # con la regla mal ajustada eran cientos
+
+
+def test_the_edges_of_the_new_password_rules():
+    assert "con un número" in app.weak_password("CarlosAndres1985", "Rosa")  # justo dos mayúsculas: sigue pareciendo escrita por alguien
+    assert "lleva tu nombre" in app.weak_password("soy ana de caracas", "Ana")  # un nombre de tres letras cuenta

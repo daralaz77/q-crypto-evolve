@@ -4,6 +4,7 @@ import http.client
 import importlib.util
 import io
 import json
+import re
 import secrets
 import shutil
 import threading
@@ -663,3 +664,113 @@ def test_a_card_with_a_broken_seal_is_refused(people, seal):
     card = json.loads(people[2][0]) | {"sello": seal}
     with pytest.raises(app.Friendly, match="no es una tarjeta"):
         app.read_card(json.dumps(card).encode())
+
+
+# ------------------------------------------------------------------------------------------------ rechazos que la mutación encontró sin vigilar (tools/mutar_apps.py)
+def test_a_card_is_made_once_with_a_long_enough_password(tmp_path, monkeypatch):
+    with pytest.raises(app.Friendly, match="al menos 12"):
+        app.create_identity(tmp_path, "Ana", "corta")
+    for needs_card in (lambda: app.export_card(tmp_path), lambda: app.unlock_me(tmp_path, "x")):
+        with pytest.raises(app.Friendly, match="Primero crea tu tarjeta"):
+            needs_card()
+
+    def full_disk(*_a, **_k):
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(app.keys, "save_secret", full_disk)
+    with pytest.raises(OSError, match="disco lleno"):  # el fallo se ve, no se traga
+        app.create_identity(tmp_path, "Ana", secrets.token_urlsafe(12))
+    assert not list(tmp_path.iterdir())
+    monkeypatch.undo()
+    app.create_identity(tmp_path, "Ana", secrets.token_urlsafe(12))
+    with pytest.raises(app.Friendly, match="Ya tienes tu tarjeta"):
+        app.create_identity(tmp_path, "Otra", secrets.token_urlsafe(12))
+
+
+def test_damaged_and_unknown_things_are_named_as_such(world, tmp_path):
+    roots, words, _, box, _ = world
+    broken = rezip(data(app.export_identity(roots[1], words[1])), lambda f: f.update({"custodia.key": b"{}"}))
+    with pytest.raises(app.Friendly, match="copia de tus llaves está dañada"):
+        app.import_identity(tmp_path / "n", broken, words[1])
+    with pytest.raises(app.Friendly, match="No encuentro esa caja"):
+        app.export_box(roots[0], "0" * 16)
+    (roots[0] / "cajas" / box / "documento.qsel").write_bytes(b"roto")
+    with pytest.raises(app.Friendly, match="Esa caja está dañada"):
+        app.export_box(roots[0], box)
+
+
+def test_a_document_must_fit_and_each_person_must_be_identified(people, tmp_path):
+    cards = people[2]
+    for document in (b"", bytes(app.base.MAX_DOCUMENT + 1)):
+        with pytest.raises(app.Friendly, match="vacío o pasa de 5 MB"):
+            app.create_box(tmp_path, "x", document, None, cards, codes(cards))
+    with pytest.raises(app.Friendly, match="Escribe el código que te lee Bea"):
+        app.create_box(tmp_path, "x", DOCUMENT, None, cards, [codes(cards)[0], "  ", codes(cards)[2]])
+
+
+def test_a_card_whose_key_is_not_a_key_is_refused(people, tmp_path):
+    cards = list(people[2])
+    cards[1] = json.dumps(json.loads(cards[1]) | {"custodia": "ff" * app.SUITE.pk_len}).encode()
+    with pytest.raises(app.Friendly, match="tarjeta de Bea está dañada"):
+        app.create_box(tmp_path, "x", DOCUMENT, None, cards, codes(cards))
+    assert not (tmp_path / "cajas").exists()
+
+
+def test_a_stranger_who_has_a_copy_of_the_box_cannot_ask_for_permission(world):
+    roots, words, _, box, _ = world
+    path = roots[0] / "cajas" / box
+    env, stranger = app.envelope, app.HybridSigPrivateKey.generate(app.LEVELS[app.LEVEL])
+    hd = env.verify_file(path / "documento.qsel", app.keys.load_public(path / "emisor.pub", app.keys.EMISOR))[0]
+    # la biblioteca no le deja construirla: el intruso la escribe a mano y la firma bien, con SU clave
+    kem, signer, nonce, now = app.SUITE.generate().public_bytes, stranger.public_bytes, secrets.token_bytes(16), int(app.time.time())
+    message = env._request_message(hd.digest, kem, signer, "soy el primo", now, now + 600, nonce)
+    request = json.dumps({"v": 4, "file": hd.digest.hex(), "kem": env._b64(kem), "signer": env._b64(signer), "reason": "soy el primo", "issued": now,
+                          "expires": now + 600, "nonce": env._b64(nonce), "sig": env._b64(stranger.sign(message, env.CTX_REQUEST))}).encode()
+    for attempt in (lambda: app.show_request(roots[1], request), lambda: app.give_permission(roots[1], request, words[1])):
+        with pytest.raises(app.Friendly, match="no viene de nadie de esta caja"):
+            attempt()
+
+
+def test_a_key_that_is_not_the_one_in_the_box_is_reported(world):
+    """La contraseña abre los archivos de este ordenador, pero la llave ya no es la de la caja."""
+    roots, words, _, box, _ = world
+    request = ask(world, 0)
+    other = app.SUITE.generate()
+    path = roots[1] / "yo" / "custodia.key"
+    path.unlink()
+    app.keys.save_secret(path, app.keys.CUSTODIO, other.seed(), words[1], app.LEVEL)
+    with pytest.raises(app.Friendly, match="No se pudo dar el permiso"):
+        app.give_permission(roots[1], request, words[1])
+    with pytest.raises(app.Friendly, match="la caja está dañada"):
+        app.still_here(roots[1], box, words[1])
+
+
+def test_empty_or_oversized_inputs_are_refused(world, monkeypatch):
+    roots, words, _, box, _ = world
+    ask(world, 0)
+    with pytest.raises(app.Friendly, match="Escribe tu contraseña"):
+        app.open_with(roots[0], box, [b"x"], "")
+    with pytest.raises(app.Friendly, match="Elige el aviso"):
+        app.note_alive(roots[0], [])
+    for value in ("no", None, ["eA=="] * 9):
+        with pytest.raises(app.Friendly, match="Petición no válida"):
+            app._unb64_list(value)
+
+    class Ahead(date):
+        @classmethod
+        def today(cls):
+            return date.today() + timedelta(days=10)
+
+    monkeypatch.setattr(app, "date", Ahead)
+    early = data(app.still_here(roots[1], box, words[1]))
+    monkeypatch.setattr(app, "date", date)
+    with pytest.raises(app.Friendly, match="fecha futura"):
+        app.note_alive(roots[0], [early])
+
+
+def test_every_section_belongs_to_a_task_and_every_task_has_a_button():
+    """El menú oculta apartados: uno sin tarea, o una tarea sin botón, quedaría inalcanzable."""
+    sections = re.findall(r"<section([^>]*)>", app.PAGE)
+    tasks = [re.search(r'data-tasks="(\w+)" hidden', attrs).group(1) for attrs in sections]
+    assert len(sections) == 7
+    assert set(re.findall(r'data-task="(\w+)"', app.PAGE)) == {*tasks, "all"}

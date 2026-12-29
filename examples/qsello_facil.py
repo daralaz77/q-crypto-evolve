@@ -98,6 +98,15 @@ def weak_password(word: str, name: str = "") -> str | None:
             rest = rest.replace(known, "")
     if rest != core and sum(c.isalpha() for c in rest) < 6:
         return "es una palabra muy usada o el nombre, con poco más"
+    typed = word.strip().casefold()
+    found = re.fullmatch(r"(?:([^\W\d_]+)\d{2,}|\d{2,}([^\W\d_]+))[^\w\s]{0,2}", word.strip())
+    letters = (found.group(1) or found.group(2)) if found else ""
+    if letters and (letters.isupper() or sum(c.isupper() for c in letters) <= 2):  # con muchas mayúsculas sueltas parece generada, no escrita
+        return "es una sola palabra o nombre con un número (el año, por ejemplo)"
+    if not any(c.isspace() for c in typed) and typed.isalpha() and any(known in core for known in _COMMON):
+        return "es una expresión muy usada escrita toda junta"
+    if {_plain(part) for part in name.split() if len(_plain(part)) >= 3} & {_plain(part) for part in typed.split()}:
+        return "lleva tu nombre"
     return None
 
 
