@@ -774,3 +774,20 @@ def test_every_section_belongs_to_a_task_and_every_task_has_a_button():
     tasks = [re.search(r'data-tasks="(\w+)" hidden', attrs).group(1) for attrs in sections]
     assert len(sections) == 7
     assert set(re.findall(r'data-task="(\w+)"', app.PAGE)) == {*tasks, "all"}
+
+
+@pytest.mark.parametrize("named", [7, 2.5, True, None])
+def test_a_request_that_names_no_box_at_all_is_explained(world, named):
+    roots, *_ = world
+    request = json.loads(ask(world, 2))
+    request["file"] = named
+    with pytest.raises(app.Friendly, match="No tienes la caja"):
+        app.show_request(roots[0], json.dumps(request).encode())
+
+
+def test_another_damaged_box_does_not_stop_a_request_for_a_good_one(world):
+    roots, _, cards, box, _ = world
+    spoiled = [app.create_box(roots[1], f"Otra {n}", b"recetas", None, cards, codes(cards)) for n in range(3)]
+    for other in spoiled:
+        (roots[1] / "cajas" / other / "documento.qsel").write_bytes(b"roto")
+    assert app.show_request(roots[1], ask(world, 0, "Se perdió el papel"))["box"] == "Familia"
