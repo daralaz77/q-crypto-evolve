@@ -1,7 +1,6 @@
 {
  "pendientes": [
   "contraseñas | se acepta una fácil: futbolclubbarcelona",
-  "condiciones | examples/qsello_distancia.py | _box_by_digest: isinstance(wanted, str) and path.name == wanted[:16] #1",
   "condiciones | examples/qsello_distancia.py | _check_notice: day > date.today() + timedelta(days=1) #1",
   "condiciones | examples/qsello_distancia.py | _describe: card and p['custodia'] == card['custodia'] #1",
   "condiciones | examples/qsello_distancia.py | _describe: days > base.REVIEW_AFTER #1",
