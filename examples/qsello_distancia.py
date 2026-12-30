@@ -193,8 +193,8 @@ def create_identity(root: Path, name: object, password: object) -> dict:
     work = Path(tempfile.mkdtemp(prefix=".creando-", dir=root))
     try:
         custody, signer = SUITE.generate(), HybridSigPrivateKey.generate(LEVELS[LEVEL])
-        keys.save_secret(work / "custodia.key", keys.CUSTODIO, custody.seed(), word, LEVEL)
-        keys.save_secret(work / "firma.key", keys.EMISOR, signer.seed(), word, LEVEL)
+        base.together(lambda: keys.save_secret(work / "custodia.key", keys.CUSTODIO, custody.seed(), word, LEVEL),
+                      lambda: keys.save_secret(work / "firma.key", keys.EMISOR, signer.seed(), word, LEVEL))
         card = {"tipo": "qsello-tarjeta", "v": 1, "nombre": name, "custodia": custody.public_bytes.hex(), "firma": signer.public_bytes.hex()}
         atomic_write(work / "tarjeta.json", json.dumps(card, ensure_ascii=False).encode(), 0o600)
         work.rename(root / "yo")
@@ -224,8 +224,8 @@ def unlock_me(root: Path, password: object):
     if not isinstance(password, str) or not password:
         raise Friendly("Escribe tu contraseña.")
     try:
-        _, custody = keys.load_secret(root / "yo" / "custodia.key", keys.CUSTODIO, password)
-        _, signer = keys.load_secret(root / "yo" / "firma.key", keys.EMISOR, password)
+        (_, custody), (_, signer) = base.together(lambda: keys.load_secret(root / "yo" / "custodia.key", keys.CUSTODIO, password),
+                                                  lambda: keys.load_secret(root / "yo" / "firma.key", keys.EMISOR, password))
     except AuthenticationFailure as exc:
         raise Friendly("Esa contraseña no es correcta.") from exc
     return card, SUITE.from_seed(custody), HybridSigPrivateKey.from_seed(signer, LEVELS[LEVEL])
@@ -823,9 +823,9 @@ async function fileData(id, what) {
 }
 function action(button, msg, work) {
   $(button).addEventListener("click", async () => {
-    say(msg, "Un momento…", true); $(button).disabled = true;
+    say(msg, "Un momento…", true); $(button).disabled = true; $(button).setAttribute("aria-busy", "true");
     try { say(msg, await work(), true); } catch (e) { say(msg, e.message, false); }
-    $(button).disabled = false;
+    $(button).disabled = false; $(button).removeAttribute("aria-busy");
   });
 }
 function ago(p) {
@@ -992,7 +992,7 @@ action("remove", "removeMsg", async () => {
   return "Quitada de este ordenador.";
 });
 refresh().catch(e => say("hint", "Abre la página con la dirección completa que mostró la app.\\n" + e.message, false));
-</script></body></html>""".replace("@STYLE@", base.PAGE[base.PAGE.index("<style"):base.PAGE.index("</head>")].replace("</style>", "input[type=checkbox]{width:auto;margin-right:8px}nav button{margin:0 6px 6px 0}nav button[aria-pressed=true]{outline:3px solid #111;outline-offset:2px}</style>"))
+</script></body></html>""".replace("@STYLE@", base.PAGE[base.PAGE.index("<style"):base.PAGE.index("</head>")].replace("</style>", "input[type=checkbox]{width:auto;margin-right:8px}</style>"))
 
 
 class Handler(base.Handler):

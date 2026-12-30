@@ -30,6 +30,7 @@ import unicodedata
 import webbrowser
 import zipfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -113,6 +114,14 @@ def weak_password(word: str, name: str = "") -> str | None:
 ADVICE = "Usa una frase de cuatro o más palabras que no tengan que ver entre sí."
 
 
+def together(*calls):
+    """Ejecuta a la vez trabajos que no dependen entre sí (cifrar o abrir claves con contraseña es lo lento, y lo es a propósito: el coste
+    de adivinar no cambia). Los resultados, y el primer error, salen en el orden pedido; al volver no queda ninguno a medias."""
+    with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        futures = [pool.submit(call) for call in calls]
+    return [future.result() for future in futures]
+
+
 def create_box(root: Path, name: object, document: bytes, filename: str | None, guardians: object) -> str:
     """Sella `document` para que hagan falta 2 de 3 personas. Devuelve el identificador de la caja."""
     name = _label(name, "Nombre de la caja")
@@ -141,15 +150,13 @@ def create_box(root: Path, name: object, document: bytes, filename: str | None, 
         opener = envelope.SUITES[LEVEL].generate()
         practice = keys.random_passphrase()  # protege las dos claves que la app usa sola; quien tenga la carpeta la tiene: el quórum NO depende de ella
         atomic_write(work / "practica.frase", practice.encode(), 0o600)
-        keys.save_secret(work / "solicitante.key", keys.EMISOR, requester.seed(), practice, LEVEL)
-        keys.save_secret(work / "apertura.key", keys.CUSTODIO, opener.seed(), practice, LEVEL)
+        guardian_keys = [envelope.SUITES[LEVEL].generate() for _ in words]
+        secrets_to_save = [("solicitante.key", keys.EMISOR, requester.seed(), practice), ("apertura.key", keys.CUSTODIO, opener.seed(), practice),
+                           *((f"guardian-{i}.key", keys.CUSTODIO, key.seed(), word) for i, (key, word) in enumerate(zip(guardian_keys, words, strict=True)))]
+        together(*(lambda s=s: keys.save_secret(work / s[0], s[1], s[2], s[3], LEVEL) for s in secrets_to_save))
         keys.save_public(work / "emisor.pub", keys.EMISOR, LEVEL, sender.public_bytes)
         keys.save_public(work / "apertura.pub", keys.CUSTODIO, LEVEL, opener.public_bytes)
-        members = []
-        for i, word in enumerate(words):
-            key = envelope.SUITES[LEVEL].generate()
-            keys.save_secret(work / f"guardian-{i}.key", keys.CUSTODIO, key.seed(), word, LEVEL)
-            members.append(key.public_bytes)
+        members = [key.public_bytes for key in guardian_keys]
         source = io.BytesIO(document)
         source.size = len(document)  # el documento se sella desde la memoria: no se escribe en claro en el disco
         envelope.seal(source, work / "documento.qsel", sender, [envelope.Group("guardianes", QUORUM, tuple(members))], [requester.public_bytes])
@@ -330,19 +337,20 @@ def open_box(root: Path, box: object, people: object, reason: object) -> dict:
         if type(i) is not int or not 0 <= i < GUARDIANS or not isinstance(word, str):
             raise Friendly("Persona desconocida.")
         chosen[i] = word
-    custody = []
-    for i, word in sorted(chosen.items()):
+    def guardian(i: int, word: str):
         try:
             _, seed = keys.load_secret(path / f"guardian-{i}.key", keys.CUSTODIO, word)
         except AuthenticationFailure as exc:
             raise Friendly(f"La contraseña de {meta['guardians'][i]} no es correcta.") from exc
-        custody.append(envelope.SUITES[LEVEL].from_seed(seed))
+        return envelope.SUITES[LEVEL].from_seed(seed)
 
-    practice = (path / "practica.frase").read_text(encoding="utf-8")
-    _, seed = keys.load_secret(path / "apertura.key", keys.CUSTODIO, practice)
-    opener = envelope.SUITES[LEVEL].from_seed(seed)
+    def own_key():
+        practice = (path / "practica.frase").read_text(encoding="utf-8")
+        return envelope.SUITES[LEVEL].from_seed(keys.load_secret(path / "apertura.key", keys.CUSTODIO, practice)[1])
+
+    *custody, opener, (sender, request) = together(*(lambda i=i, word=word: guardian(i, word) for i, word in sorted(chosen.items())),
+                                                   own_key, lambda: _request(path, reason))
     sealed = path / "documento.qsel"
-    sender, request = _request(path, reason)
     parts = [envelope.contribute(sealed, sender, key, request) for key in custody]
     with tempfile.TemporaryDirectory() as td:  # la copia abierta solo existe mientras se envía a la página
         try:
@@ -367,12 +375,27 @@ label{display:block;margin:10px 0 4px;font-weight:600}input,textarea,select{widt
 button{font:inherit;font-weight:600;padding:10px 18px;margin-top:14px;border:0;border-radius:8px;background:#0a5fd1;color:#fff;cursor:pointer}
 button:disabled{opacity:.5}.aviso{background:#fff4d6;border:1px solid #e8c56a;border-radius:8px;padding:10px 12px;font-size:15px}
 .msg{margin-top:12px;font-weight:600;white-space:pre-wrap}.error{color:#b3261e}.ok{color:#146c2e}pre{white-space:pre-wrap;background:#f0f0f0;padding:10px;border-radius:8px}
+:root{color-scheme:light dark}
+nav button{margin:0 6px 6px 0;background:transparent;color:#0a5fd1;border:2px solid #0a5fd1}
+nav button[aria-pressed=true]{background:#0a5fd1;color:#fff}
+button[aria-busy=true]::after{content:"";display:inline-block;width:11px;height:11px;margin-left:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:giro .7s linear infinite}
+@keyframes giro{to{transform:rotate(360deg)}}
+@media (prefers-color-scheme:dark){body{background:#121214;color:#ececf0}section{background:#1c1c1f;border-color:#3a3a3e}
+input,textarea,select{background:#121214;color:#ececf0;border:1px solid #55555a}.aviso{background:#3a3117;border-color:#6e5a1c}.error{color:#ff8a80}.ok{color:#7ddc8f}
+pre{background:#28282c}a{color:#8ab8ff}nav button{color:#8ab8ff;border-color:#8ab8ff}}
 </style></head><body>
 <h1>Q-Sello fácil</h1>
 <p>Guarda un documento que <b>nadie puede abrir solo</b>: hacen falta 2 de 3 personas.</p>
 <p class="aviso">Modo práctica. No pongas aquí secretos reales: es un laboratorio sin revisión externa y las tres personas usan el mismo ordenador.</p>
 
-<section><h2>1. Guardar un documento</h2>
+<nav aria-label="¿Qué quieres hacer?"><p><b>¿Qué quieres hacer?</b></p>
+<button data-task="keep">Guardar un documento</button>
+<button data-task="open">Abrir</button>
+<button data-task="safe">Que no se pierda</button>
+<button data-task="all">Verlo todo</button>
+<p id="hint" role="status"></p></nav>
+
+<section data-tasks="keep" hidden><h2>1. Guardar un documento</h2>
 <label for="name">Nombre de la caja</label><input id="name" maxlength="40" placeholder="Instrucciones de la familia">
 <label for="text">Escribe el texto secreto</label><textarea id="text" rows="4"></textarea>
 <label for="file">…o elige un archivo (máximo 5 MB)</label><input id="file" type="file">
@@ -380,14 +403,14 @@ button:disabled{opacity:.5}.aviso{background:#fff4d6;border:1px solid #e8c56a;bo
 <div id="guardians"></div>
 <button id="create">Guardar con llave</button><div id="createMsg" class="msg" role="status"></div></section>
 
-<section><h2>2. Abrir</h2>
+<section data-tasks="open" hidden><h2>2. Abrir</h2>
 <label for="box">¿Qué caja?</label><select id="box"></select><div id="damaged" class="msg error" role="status"></div>
 <p>Escriban su contraseña quienes estén presentes. Prueben primero con una sola persona.</p>
 <div id="openers"></div>
 <label for="reason">¿Para qué se abre?</label><input id="reason" maxlength="200" placeholder="Prueba">
 <button id="open">Abrir</button><div id="openMsg" class="msg" role="status"></div><div id="result"></div></section>
 
-<section><h2>3. Que no se pierda</h2>
+<section data-tasks="safe" hidden><h2>3. Que no se pierda</h2>
 <p>Si <b>dos personas</b> olvidan su contraseña, o se rompe este ordenador, el documento se pierde para siempre.</p>
 <label for="boxr">¿Qué caja?</label><select id="boxr"></select>
 <ul id="health"></ul><p id="advice"></p>
@@ -444,9 +467,22 @@ function download(box, filename, bytes, text) {
   return a;
 }
 const fromBase64 = data => Uint8Array.from(atob(data), c => c.charCodeAt(0));
+function show(wanted) {
+  document.querySelectorAll("section").forEach(s => { s.hidden = !(wanted === "all" || s.dataset.tasks === wanted); });
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.task === wanted)));
+}
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => show(b.dataset.task)));
+function hint(list) {
+  if (list.damaged.length) return "Hay una caja dañada: mira el aviso en «Abrir».";
+  if (!list.boxes.length) return "Empieza por «Guardar un documento». Si traes una copia de otro ordenador, recupérala en «Que no se pierda».";
+  const late = list.boxes.find(b => b.people.filter(p => p.overdue).length > 1);
+  if (late) return "Hace mucho que no se comprueban las contraseñas de «" + late.name + "»: pulsa «Que no se pierda».";
+  return "Todo en orden. Para leer un documento, pulsa «Abrir».";
+}
 async function refresh(selected) {
   const list = await call("/api/list");
   boxes = list.boxes;
+  $("hint").textContent = hint(list);
   $("damaged").textContent = list.damaged.length ? "Hay cajas dañadas que no se muestran. Sus carpetas: " + list.damaged.join(", ") : "";
   $("box").replaceChildren(...boxes.map(b => el("option", {value: b.id, textContent: b.name + " (" + b.created + ")"})));
   if (selected) $("box").value = selected;
@@ -460,7 +496,7 @@ $("box").addEventListener("change", showPeople);
 $("boxr").addEventListener("change", () => { say("checkMsg", "", true); $("who").value = "0"; showHealth(); });
 const toBase64 = blob => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1] || ""); r.onerror = bad; r.readAsDataURL(blob); });
 $("create").addEventListener("click", async () => {
-  say("createMsg", "Guardando…", true); $("create").disabled = true;
+  say("createMsg", "Guardando…", true); $("create").disabled = true; $("create").setAttribute("aria-busy", "true");
   try {
     const f = $("file").files[0];
     if (f && $("text").value) throw new Error("Usa el texto o el archivo, no los dos.");
@@ -476,10 +512,10 @@ $("create").addEventListener("click", async () => {
     say("createMsg", "Guardado. Ahora hacen falta 2 de las 3 personas para abrirlo.\\nCarpeta: " + d.folder, true);
     await refresh(d.id);
   } catch (e) { say("createMsg", e.message, false); }
-  $("create").disabled = false;
+  $("create").disabled = false; $("create").removeAttribute("aria-busy");
 });
 $("open").addEventListener("click", async () => {
-  say("openMsg", "Comprobando…", true); $("result").replaceChildren(); $("open").disabled = true;
+  say("openMsg", "Comprobando…", true); $("result").replaceChildren(); $("open").disabled = true; $("open").setAttribute("aria-busy", "true");
   try {
     const people = [0, 1, 2].filter(i => $("op" + i) && $("op" + i).value).map(i => ({index: i, password: $("op" + i).value}));
     const d = await call("/api/open", {id: $("box").value, people, reason: $("reason").value});
@@ -490,16 +526,16 @@ $("open").addEventListener("click", async () => {
     [0, 1, 2].forEach(i => { if ($("op" + i)) $("op" + i).value = ""; });
     await refresh();
   } catch (e) { say("openMsg", e.message, false); }
-  $("open").disabled = false;
+  $("open").disabled = false; $("open").removeAttribute("aria-busy");
 });
 $("check").addEventListener("click", async () => {
-  say("checkMsg", "Comprobando…", true); $("check").disabled = true;
+  say("checkMsg", "Comprobando…", true); $("check").disabled = true; $("check").setAttribute("aria-busy", "true");
   try {
     const d = await call("/api/check", {id: $("boxr").value, index: Number($("who").value), password: $("mine").value});
     await refresh($("boxr").value);
     say("checkMsg", d.name + ": tu contraseña funciona y tu parte está entera.", true);
   } catch (e) { say("checkMsg", e.message, false); }
-  $("mine").value = ""; $("check").disabled = false;
+  $("mine").value = ""; $("check").disabled = false; $("check").removeAttribute("aria-busy");
 });
 $("export").addEventListener("click", async () => {
   say("exportMsg", "Preparando…", true);
@@ -510,7 +546,7 @@ $("export").addEventListener("click", async () => {
   } catch (e) { say("exportMsg", e.message, false); }
 });
 $("import").addEventListener("click", async () => {
-  say("importMsg", "Recuperando…", true); $("import").disabled = true;
+  say("importMsg", "Recuperando…", true); $("import").disabled = true; $("import").setAttribute("aria-busy", "true");
   try {
     const f = $("copy").files[0];
     if (!f) throw new Error("Elige primero el archivo de la copia.");
@@ -520,9 +556,9 @@ $("import").addEventListener("click", async () => {
     await refresh(d.id);
     say("importMsg", "Recuperada. Conviene que cada persona compruebe ahora su contraseña.", true);
   } catch (e) { say("importMsg", e.message, false); }
-  $("import").disabled = false;
+  $("import").disabled = false; $("import").removeAttribute("aria-busy");
 });
-refresh().catch(e => say("createMsg", "Abre la página con la dirección completa que mostró la app.\\n" + e.message, false));
+refresh().catch(e => say("hint", "Abre la página con la dirección completa que mostró la app.\\n" + e.message, false));
 </script></body></html>"""
 
 

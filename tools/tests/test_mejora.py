@@ -101,3 +101,19 @@ def test_a_parked_item_is_skipped_but_stays_on_the_list():
     assert judge.next_item(pending, "APARCADO: hostiles | a — hace falta un diccionario\n") == "rechazos | b"
     assert judge.next_item(pending, "APARCADO: hostiles | a\nAPARCADO: rechazos | b\n") is None
     assert len(pending) == 2
+
+
+def test_closing_a_point_rechecks_it_and_whatever_the_repair_added(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    before = "def f(x):\n    return x > 1\n"
+    after = "def f(x):\n    if x == 7:\n        raise ValueError(x)\n    return x > 1\n"
+    point = "condiciones | examples/qsello_demo.py | f: x > 1 #1"
+    got = judge.to_recheck(point, before, "examples/qsello_demo.py", after, [point])
+    assert sorted((kind, ident) for kind, ident, _ in got) == [("condiciones", "f: x == 7 #1"), ("condiciones", "f: x > 1 #1"), ("rechazos", "f: raise ValueError(x) #1")]
+    assert judge.to_recheck(point, after, "examples/qsello_demo.py", after, [point])[0][1] == "f: x > 1 #1"
+
+
+def test_the_list_follows_the_folder_being_worked_on(repo, monkeypatch):
+    monkeypatch.setattr(judge, "ROOT", repo)  # así trabaja quien repara en una copia aparte
+    judge.write_baseline(["rechazos | b"])
+    assert judge.read_baseline() == ["rechazos | b"] == json.loads((repo / judge.BASELINE).read_text(encoding="utf-8"))["pendientes"]

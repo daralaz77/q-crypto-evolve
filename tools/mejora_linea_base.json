@@ -30,7 +30,6 @@
   "condiciones | examples/qsello_facil.py | weak_password: len(known) >= 3 #1",
   "condiciones | examples/qsello_facil.py | weak_password: len(set(core)) < 5 #1",
   "condiciones | examples/qsello_facil.py | weak_password: rest != core #1",
-  "condiciones | examples/qsello_facil.py | weak_password: sum((c.isalpha() for c in rest)) < 6 #1",
-  "pantalla | examples/qsello_facil.py: más de 10 controles a la vez al abrir"
+  "condiciones | examples/qsello_facil.py | weak_password: sum((c.isalpha() for c in rest)) < 6 #1"
  ]
 }

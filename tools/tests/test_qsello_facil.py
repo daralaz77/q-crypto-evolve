@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import random
+import re
 import secrets
 import shutil
 import socket
@@ -391,3 +392,28 @@ def test_random_passwords_are_almost_never_rejected():
 def test_the_edges_of_the_new_password_rules():
     assert "con un número" in app.weak_password("CarlosAndres1985", "Rosa")  # justo dos mayúsculas: sigue pareciendo escrita por alguien
     assert "lleva tu nombre" in app.weak_password("soy ana de caracas", "Ana")  # un nombre de tres letras cuenta
+
+
+def test_work_done_together_keeps_the_order_and_finishes_before_failing():
+    done, gate = [], threading.Event()
+
+    def slow():
+        gate.wait(5)
+        done.append("lento")
+        return 1
+
+    def fails(message):
+        gate.set()
+        raise ValueError(message)
+
+    assert app.together(lambda: 1, lambda: 2, lambda: 3) == [1, 2, 3]
+    with pytest.raises(ValueError, match="primero"):
+        app.together(lambda: fails("primero"), slow, lambda: fails("segundo"))
+    assert done == ["lento"]  # nadie queda escribiendo cuando ya se informó del error
+
+
+def test_every_section_is_reachable_from_the_menu():
+    sections = re.findall(r"<section([^>]*)>", app.PAGE)
+    tasks = [re.search(r'data-tasks="(\w+)" hidden', attrs).group(1) for attrs in sections]
+    assert len(sections) == 3
+    assert set(re.findall(r'data-task="(\w+)"', app.PAGE)) == {*tasks, "all"}

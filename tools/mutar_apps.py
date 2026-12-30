@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import shutil
 import subprocess
 import sys
@@ -44,8 +45,8 @@ def mutants(source: str) -> list[tuple[int, str, str]]:
     return sorted(found)
 
 
-def run(app: str, mutated: str | None) -> bool:
-    """True si las pruebas de `app` pasan con `mutated` en su lugar (None: sin tocar)."""
+def run(app: str, mutated: str | None, first: str | None = None, only: str | None = None) -> tuple[bool, str | None]:
+    """(¿las pruebas de `app` pasan con `mutated` en su lugar?, prueba que falló). `first` se ejecuta antes y sola: solo ACELERA, porque si pasa decide la batería entera."""
     with tempfile.TemporaryDirectory() as td:
         work = Path(td)
         for folder in ("qce", "examples"):
@@ -55,15 +56,23 @@ def run(app: str, mutated: str | None) -> bool:
         (work / "conftest.py").write_text(FAST, encoding="utf-8")
         if mutated is not None:
             (work / app).write_text(mutated, encoding="utf-8")
-        try:
-            done = subprocess.run([sys.executable, "-B", "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", APPS[app]], cwd=work,
+        def tests(target: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([sys.executable, "-B", "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", target], cwd=work,
                                   capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT_S,
                                   env={"PYTHONPATH": str(work), "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"})
+
+        try:
+            if first and mutated is not None and first.startswith(APPS[app] + "::") and tests(first).returncode == 1:
+                return False, first
+            done = tests(only or APPS[app])
         except subprocess.TimeoutExpired:
-            return False  # un mutante que cuelga las pruebas también se nota
+            return False, None  # un mutante que cuelga las pruebas también se nota
+        if only:
+            return done.returncode == 0, None
         if done.returncode not in (0, 1) or (mutated is None and done.returncode):
             raise RuntimeError(f"{app}: las pruebas no se pudieron ejecutar\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
-        return done.returncode == 0
+        failed = re.search(r"^FAILED (\S+)", done.stdout, re.M)
+        return done.returncode == 0, failed.group(1) if failed else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -75,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         run(app, None)  # la línea base tiene que estar en verde
         todo = mutants((ROOT / app).read_text(encoding="utf-8"))
         with ThreadPoolExecutor(max_workers=max(1, args.trabajos)) as pool:
-            survived = [m for m, passed in zip(todo, pool.map(lambda m, a=app: run(a, m[2]), todo), strict=True) if passed]
+            survived = [m for m, (passed, _) in zip(todo, pool.map(lambda m, a=app: run(a, m[2]), todo), strict=True) if passed]
         print(f"{app}: {len(todo) - len(survived)} de {len(todo)} rechazos vigilados", flush=True)
         for line, text, _ in survived:
             print(f"   sin vigilancia, línea {line}: {text[:120]}", flush=True)

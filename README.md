@@ -19,6 +19,8 @@ En `main` a 2026-12-26 (posterior a la v1.2): G1–G4 en verde con 1724 pruebas 
 
 ## Q-Sello fácil: un documento que nadie abre solo
 
+Las dos apps empiezan preguntando «¿Qué quieres hacer?», muestran un paso cada vez, indican cuándo están trabajando y siguen el modo claro u oscuro del equipo.
+
 Guardas un texto o un archivo y hacen falta **2 de 3 personas** para abrirlo. En macOS, doble clic en [`examples/QSello.command`](examples/QSello.command); la primera vez se prepara solo (hace falta [Python 3.13 o más nuevo](https://www.python.org/downloads/) e internet). En Linux, `bash examples/QSello.command`. Se usa desde el navegador, sin órdenes.
 
 Para que no se pierda con el tiempo, cada persona puede **comprobar su contraseña sin abrir el documento** (la página avisa de quién lleva más de 6 meses sin hacerlo) y se puede **descargar una copia** de la caja y recuperarla en otro ordenador. Quien tenga la copia puede intentar adivinar las contraseñas: hay que cuidarla como al documento.

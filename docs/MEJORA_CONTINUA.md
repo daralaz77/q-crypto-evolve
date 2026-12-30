@@ -34,11 +34,15 @@ y **quien repara no puede tocar al juez**. La persona solo lee el resultado y de
    git show refs/heads/limites-para-personas:tools/mejora.py > "$TMPDIR/juez.py"
    .venv/bin/python "$TMPDIR/juez.py" candado --contra FOTO --repo .
    ```
-5. `revisar --rapido --apretar` (o sin `--rapido` si el punto era de `rechazos` o `condiciones`).
+5. Sacar el punto de la lista, **en primer plano** (una ronda que deja algo esperando en segundo plano se corta y no guarda nada):
+   - `rechazos` o `condiciones`: `.venv/bin/python tools/mejora.py cerrar "PUNTO" --contra FOTO`. Repite solo ese sabotaje y los que la reparación añadió; tarda menos de un minuto.
+   - `hostiles`, `contraseñas` o `pantalla`: `revisar --rapido --apretar` (segundos).
 6. Commit en la rama `mejora/auto` y una línea en `docs/DIARIO_MEJORA.md`: qué, cómo se comprobó, qué queda.
 
 Se para si: ya cerró un punto, o probó tres formas sin lograrlo (entonces escribe `APARCADO: <punto> — motivo` en el diario y lo deja en la lista).
 **Nunca**: subir a GitHub, fusionar, firmar, publicar, instalar o descargar nada, ni tocar `qce/`, `tests/` o el juez.
+
+`cerrar` no ve si un cambio dejó sin vigilar una condición que no tocó: eso lo ve la ronda completa (`revisar --apretar`, unos diez minutos), que una persona corre antes de aceptar varios cambios juntos.
 
 ## Lo que hace que no se estanque
 

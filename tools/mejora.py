@@ -12,6 +12,7 @@ No forma parte de las puertas G1–G6.
 Uso:
   .venv/bin/python tools/mejora.py revisar [--rapido] [--fijar | --apretar]
   .venv/bin/python tools/mejora.py siguiente
+  .venv/bin/python tools/mejora.py cerrar "PUNTO" --contra FOTO   # comprueba solo ese punto (segundos)
   .venv/bin/python tools/mejora.py foto                    # antes de reparar
   .venv/bin/python tools/mejora.py candado --contra FOTO   # después de reparar
 """
@@ -40,6 +41,7 @@ from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "tools/mejora_linea_base.json"
+KILLERS = ".mejora_asesinos.json"  # caché local, fuera de git
 APPS = ("examples/qsello_distancia.py", "examples/qsello_facil.py")
 DIARY = "docs/DIARIO_MEJORA.md"  # quien repara apunta aquí lo que hizo y lo que no pudo: aparcar no borra, solo pasa al siguiente
 # Lo único que puede cambiar quien repara. El juez (este archivo, mutar_apps.py, CI, la biblioteca y sus pruebas firmadas) queda fuera.
@@ -267,19 +269,89 @@ def raise_mutants(source: str) -> list[tuple[str, str]]:
     return out
 
 
+MUTATORS = {"rechazos": raise_mutants, "condiciones": condition_mutants}
+
+
+def read_killers() -> dict[str, str]:
+    """{punto: prueba que lo detectó la última vez}. Caché local: si falta o miente, solo se tarda más."""
+    try:
+        data = json.loads((ROOT / KILLERS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def run_mutants(app: str, todo: list[tuple[str, str]], kind: str, workers: int) -> list[str]:
+    """Los puntos de `todo` que las pruebas NO detectan."""
+    import mutar_apps
+
+    killers = read_killers()
+    keys = [f"{kind} | {app} | {ident}" for ident, _ in todo]
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        cached = sorted({killers[k] for k in keys if k in killers and killers[k].startswith(mutar_apps.APPS[app] + "::")})
+        sound = {t for t, (ok, _) in zip(cached, pool.map(lambda t: mutar_apps.run(app, None, only=t), cached), strict=True) if ok}
+        killers = {k: t for k, t in killers.items() if t in sound}
+        results = list(pool.map(lambda key, mutant: mutar_apps.run(app, mutant[1], killers.get(key)), keys, todo))
+    killers = read_killers() | {key: test for key, (passed, test) in zip(keys, results, strict=True) if not passed and test}
+    (ROOT / KILLERS).write_text(json.dumps(dict(sorted(killers.items())), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return [key for key, (passed, _) in zip(keys, results, strict=True) if passed]
+
+
 def survivors(kind: str, workers: int) -> list[str]:
     import mutar_apps
 
     found = []
     for app in APPS:
         mutar_apps.run(app, None)  # la línea base tiene que estar en verde
-        todo = (raise_mutants if kind == "rechazos" else condition_mutants)((mutar_apps.ROOT / app).read_text(encoding="utf-8"))
-        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            passed = list(pool.map(lambda m, a=app: mutar_apps.run(a, m[1]), todo))
-        alive = [f"{kind} | {app} | {ident}" for (ident, _), ok in zip(todo, passed, strict=True) if ok]
+        todo = MUTATORS[kind]((mutar_apps.ROOT / app).read_text(encoding="utf-8"))
+        alive = run_mutants(app, todo, kind, workers)
         print(f"   {kind}, {app}: {len(todo) - len(alive)} de {len(todo)} detectados", flush=True)
         found += alive
     return found
+
+
+def to_recheck(point: str, before: str, app: str, after: str, pending: list[str]) -> list[tuple[str, str, str]]:
+    """(detector, identificador, fuente mutada) para cerrar un punto sin repetir toda la ronda: el propio punto y lo que la reparación haya AÑADIDO."""
+    out = []
+    for kind, mutate_source in MUTATORS.items():
+        old = {ident for ident, _ in mutate_source(before)}
+        for ident, mutated in mutate_source(after):
+            key = f"{kind} | {app} | {ident}"
+            if key == point or (ident not in old and key not in pending):
+                out.append((kind, ident, mutated))
+    return out
+
+
+def close(point: str, before_tree: str, workers: int) -> int:
+    """Comprueba un punto reparado en segundos. No sustituye a la ronda completa: un cambio puede dejar sin vigilar una condición que no tocó."""
+    import mutar_apps
+
+    kind = point.split(" | ", 1)[0]
+    if kind not in SLOW:
+        print("Ese punto es de un detector rápido: usa «revisar --rapido --apretar».")
+        return 2
+    pending, alive, gone = read_baseline(), [], True
+    for app in APPS:
+        now = (ROOT / app).read_text(encoding="utf-8")
+        todo = to_recheck(point, _show(ROOT, before_tree, app), app, now, pending)
+        if not todo:
+            continue
+        mutar_apps.run(app, None)
+        for each in {k for k, _, _ in todo}:
+            batch = [(ident, mutated) for k, ident, mutated in todo if k == each]
+            gone &= not any(f"{each} | {app} | {ident}" == point for ident, _ in batch)
+            alive += run_mutants(app, batch, each, workers)
+    new = [a for a in alive if a != point]
+    for finding in new:
+        print(f"EMPEORÓ  {finding}")
+    if point in alive:
+        print(f"Sigue sin detectarse: {point}")
+        return 1
+    if new:
+        return 1
+    write_baseline([k for k in pending if k != point])
+    print(f"Cerrado{' (la condición ya no existe)' if gone else ''}: {point}. Quedan {len(read_baseline())}.")
+    return 0
 
 
 # ------------------------------------------------------------------------------------------------ trinquete
@@ -289,13 +361,13 @@ def compare(known: list[str], now: list[str], probes: tuple[str, ...]) -> tuple[
     return sorted(set(now) - set(known)), sorted(ran - set(now))
 
 
-def read_baseline(root: Path = ROOT) -> list[str]:
-    return json.loads((root / BASELINE).read_text(encoding="utf-8"))["pendientes"]
+def read_baseline(root: Path | None = None) -> list[str]:
+    return json.loads(((root or ROOT) / BASELINE).read_text(encoding="utf-8"))["pendientes"]
 
 
-def write_baseline(findings: list[str], root: Path = ROOT) -> None:
+def write_baseline(findings: list[str], root: Path | None = None) -> None:
     order = sorted(set(findings), key=lambda f: (PRIORITY.index(f.split(" | ", 1)[0]), f))
-    (root / BASELINE).write_text(json.dumps({"pendientes": order}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    ((root or ROOT) / BASELINE).write_text(json.dumps({"pendientes": order}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def review(args: argparse.Namespace) -> int:
@@ -351,8 +423,9 @@ def _git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
     return done.stdout
 
 
-def snapshot(root: Path = ROOT) -> str:
+def snapshot(root: Path | None = None) -> str:
     """Árbol de git con TODO lo que hay ahora (también lo sin guardar y lo nuevo), sin tocar el índice ni hacer commit."""
+    root = root or ROOT
     with tempfile.TemporaryDirectory() as td:
         env = {"GIT_INDEX_FILE": str(Path(td) / "index")}
         _git(root, "read-tree", "HEAD", env=env)
@@ -371,8 +444,9 @@ def _tests(source: str) -> list[str]:
     return [n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")]
 
 
-def lock(before: str, root: Path = ROOT) -> list[str]:
+def lock(before: str, root: Path | None = None) -> list[str]:
     """Las reglas rotas entre la foto `before` y lo que hay ahora. Lista vacía: se puede presentar a una persona."""
+    root = root or ROOT
     after, broken = snapshot(root), []
     for row in _git(root, "diff", "--numstat", "--no-renames", before, after).splitlines():
         _, removed, path = row.split("\t", 2)
@@ -415,6 +489,10 @@ def main(argv: list[str] | None = None) -> int:
     how.add_argument("--apretar", action="store_true")
     rev.add_argument("--trabajos", type=int, default=4)
     sub.add_parser("siguiente")
+    done = sub.add_parser("cerrar")
+    done.add_argument("punto")
+    done.add_argument("--contra", required=True)
+    done.add_argument("--trabajos", type=int, default=4)
     sub.add_parser("foto")
     check = sub.add_parser("candado")
     check.add_argument("--contra", required=True)
@@ -422,6 +500,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.cmd == "revisar":
         return review(args)
+    if args.cmd == "cerrar":
+        sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
+        return close(args.punto, args.contra, args.trabajos)
     if args.cmd == "foto":
         print(snapshot())
         return 0
