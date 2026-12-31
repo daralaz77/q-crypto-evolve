@@ -66,6 +66,8 @@ class HttpsTransport:
             payload = resp.read(MAX_RESPONSE + 1)
             if len(payload) > MAX_RESPONSE:
                 raise QKDDeviceError(ErrorCategory.INVALID_RESPONSE, "respuesta del KME demasiado grande")
+            if resp.length:   # `read(n)` entrega sin avisar lo que haya si la conexión se corta antes de la longitud anunciada
+                raise QKDDeviceError(ErrorCategory.INVALID_RESPONSE, "respuesta del KME incompleta")
             return resp.status, payload
         except QKDDeviceError:
             raise
@@ -75,6 +77,8 @@ class HttpsTransport:
             raise QKDDeviceError(ErrorCategory.AUTHENTICATION_FAILURE, f"fallo TLS con el KME ({type(exc).__name__})") from None
         except OSError as exc:
             raise QKDDeviceError(ErrorCategory.CONNECTION_FAILURE, f"no hay conexión con el KME ({type(exc).__name__})") from None
+        except http.client.HTTPException as exc:   # después de OSError: una desconexión es las dos cosas y sigue siendo fallo de conexión
+            raise QKDDeviceError(ErrorCategory.INVALID_RESPONSE, f"respuesta HTTP inválida del KME ({type(exc).__name__})") from None
         finally:
             conn.close()
 

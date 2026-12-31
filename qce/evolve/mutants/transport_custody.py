@@ -17,4 +17,5 @@ MUTANTS = [
     M("cust-autorot-server-not-updated", "qce/transport/custody.py", (("        if server is not None:\n            server.set_context(self.server_context(new))", "        if False:\n            server.set_context(self.server_context(new))"),), "custodia: el servidor recibe el contexto nuevo"),
     M("cust-autorot-expired-not-recovered", "qce/transport/custody.py", (("        except KeyStateError:\n            new = self.provision_with_lab_ca", "        except ZeroDivisionError:\n            new = self.provision_with_lab_ca"),), "custodia: recuperación tras caducar"),
     M("cust-revoked-list-wrong-state", "qce/transport/custody.py", (("self._store.info(k).state is State.REVOKED and (self._certs", "self._store.info(k).state is State.RETIRED and (self._certs"),), "custodia: certificados revocados para la CRL"),
+    M('custody-cert-not-atomic', 'qce/transport/custody.py', (('atomic_write(self._certs / f"{key_id}.pem", cert_pem, 0o644)', '(self._certs / f"{key_id}.pem").write_bytes(cert_pem)'),), 'custodia: certificado entero o el anterior'),
 ]

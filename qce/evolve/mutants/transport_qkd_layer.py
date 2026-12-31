@@ -8,7 +8,7 @@ MUTANTS = [
     M("qil-same-key-both-directions", "qce/transport/qkd_layer.py", (("return Layer(sock, _expand(qkd_key, th, INFO_C2S), _expand(qkd_key, th, INFO_S2C), th)", "return Layer(sock, _expand(qkd_key, th, INFO_C2S), _expand(qkd_key, th, INFO_C2S), th)"), ("layer = Layer(sock, _expand(qkd_key, th, INFO_S2C), _expand(qkd_key, th, INFO_C2S), th)", "layer = Layer(sock, _expand(qkd_key, th, INFO_C2S), _expand(qkd_key, th, INFO_C2S), th)")), "QIL1: una clave por dirección"),
     M("qil-commit-skipped", "qce/transport/qkd_layer.py", (("        source.commit(key_id)\n        layer = Layer", "        layer = Layer"),), "QIL1: consumo único tras completar"),
     M("qil-release-skipped", "qce/transport/qkd_layer.py", (("            source.release(key_id)\n            raise", "            raise"),), "QIL1: la clave vuelve si el apretón falla (sin gasto de claves)"),
-    M("qil-handshake-timeout-off", "qce/transport/qkd_layer.py", (("    sock.settimeout(HANDSHAKE_TIMEOUT)", "    pass"),), "QIL1: plazo del apretón"),
+    M("qil-handshake-timeout-off", "qce/transport/qkd_layer.py", (("    deadline = time.monotonic() + HANDSHAKE_TIMEOUT", "    deadline = None"),), "QIL1: plazo del apretón"),
     M("qil-timeout-not-restored", "qce/transport/qkd_layer.py", (("    finally:\n        sock.settimeout(previous)", "    finally:\n        pass"),), "QIL1: el plazo se restaura"),
     M("qil-th-bind-off", "qce/transport/qkd_layer.py", (("_lp(TH_LABEL) + _lp(bind) + ", "_lp(TH_LABEL) + "),), "QIL1: ligadura a la sesión TLS"),
     M("qil-th-cert-off", "qce/transport/qkd_layer.py", (("_lp(cert_fp) + _lp(key_id)", "_lp(key_id)"),), "QIL1: ligadura al certificado"),
@@ -43,4 +43,7 @@ MUTANTS = [
     M("qil-plaintext-limit-off", "qce/transport/qkd_layer.py", (("        if len(data) > MAX_PLAINTEXT:", "        if False:"),), "QIL1: tamaño máximo de registro"),
     M("qil-plaintext-limit-boundary", "qce/transport/qkd_layer.py", (("        if len(data) > MAX_PLAINTEXT:", "        if len(data) >= MAX_PLAINTEXT:"),), "QIL1: tamaño máximo de registro inclusivo"),
     M("qil-client-recv-key-wrong", "qce/transport/qkd_layer.py", (("return Layer(sock, _expand(qkd_key, th, INFO_C2S), _expand(qkd_key, th, INFO_S2C), th)", "return Layer(sock, _expand(qkd_key, th, INFO_C2S), _expand(qkd_key, th, INFO_C2S), th)"),), "QIL1: clave por dirección (cliente)"),
+    M('qil-hello-max-off', 'qce/transport/qkd_layer.py', (('max_size=HELLO_MAX, ', ''),), 'QIL1: el HELLO no puede anunciar más de lo necesario'),
+    M('qil-confirm-max-off', 'qce/transport/qkd_layer.py', (('max_size=TAG_LEN, deadline=deadline', 'deadline=deadline'),), 'QIL1: la confirmación tiene su tamaño'),
+    M('qil-confirm-deadline-off', 'qce/transport/qkd_layer.py', (('max_size=TAG_LEN, deadline=deadline', 'max_size=TAG_LEN'),), 'QIL1: plazo total también en la confirmación'),
 ]

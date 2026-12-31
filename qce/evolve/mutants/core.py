@@ -45,4 +45,5 @@ MUTANTS = [
     M('gates-json-no-objeto', 'qce/evolve/gates.py', (('if not isinstance(th, dict):', 'if False:'),), 'gates.json que no es objeto'),
     M('gates-stable-lista-sin-capturar', 'qce/evolve/gates.py', (('KeyError, TypeError, RecursionError) as exc:  # ValueError', 'KeyError, RecursionError) as exc:  # ValueError'),), 'marcador estable que no es objeto'),
     M('gates-stable-anidado-sin-capturar', 'qce/evolve/gates.py', (('KeyError, TypeError, RecursionError) as exc:  # ValueError', 'KeyError, TypeError) as exc:  # ValueError'),), 'marcador estable anidado'),
+    M('chain-new-file-not-synced', 'qce/core/chainlog.py', (('fsync_dir(self.path.parent)   # archivo recién creado', 'pass   # archivo recién creado'),), 'registro: el primer archivo sobrevive a un corte'),
 ]

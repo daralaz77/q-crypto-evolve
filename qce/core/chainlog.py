@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from .atomic import fsync_dir
 from .errors import IntegrityError
 
 GENESIS = "0" * 64
@@ -168,6 +169,8 @@ class ChainLog:
                     fh.write(json.dumps(entry) + "\n")
                     fh.flush()
                     os.fsync(fh.fileno())
+                if before == 0:
+                    fsync_dir(self.path.parent)   # archivo recién creado: sin esto un corte podía borrarlo entero
             except BaseException:
                 with contextlib.suppress(OSError):
                     os.truncate(self.path, before)  # una escritura a medias (disco lleno, señal) no deja una línea rota que bloquee el registro

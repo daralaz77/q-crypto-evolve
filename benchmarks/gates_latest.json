@@ -1,6 +1,6 @@
 {
   "version": "0.3.0-lab",
-  "release_id": "edfbfa1007f84620",
+  "release_id": "5e211cbbe1292265",
   "state": "REVIEW_REQUIRED",
   "gates": [
     {
@@ -8,14 +8,14 @@
       "status": "pass",
       "detail": "cadenas de registro íntegras (98 incidentes/eventos), lock coincide, hashes y SBOM coherentes, umbrales no debilitados",
       "evidence": {},
-      "seconds": 0.23
+      "seconds": 0.25
     },
     {
       "gate": "G2-FUNCIONALIDAD",
       "status": "pass",
-      "detail": "1724 pruebas superadas (incluye vectores NIST ACVP y fuzzing)",
+      "detail": "1750 pruebas superadas (incluye vectores NIST ACVP y fuzzing)",
       "evidence": {},
-      "seconds": 340.79
+      "seconds": 348.89
     },
     {
       "gate": "G3-SEGURIDAD",
@@ -25,9 +25,9 @@
         "misuse": [],
         "secrets": [],
         "mutation": {
-          "total": 860,
-          "scored": 854,
-          "killed": 854,
+          "total": 883,
+          "scored": 877,
+          "killed": 877,
           "score": 1.0,
           "survivors": [],
           "declared_equivalent": [
@@ -37,12 +37,12 @@
             "rel-path-check-off",
             "tls-config-allows-tls12"
           ],
-          "seconds": 1362.5,
+          "seconds": 2907.6,
           "canary_ok": true,
-          "baseline_seconds": 323.4,
-          "timeout_s": 1617,
+          "baseline_seconds": 331.8,
+          "timeout_s": 1659,
           "timed_out": [],
-          "killer_first": 850,
+          "killer_first": 874,
           "killers_valid": true,
           "killers_discarded": 0
         },
@@ -52,7 +52,7 @@
           "checked": 3
         }
       },
-      "seconds": 1364.59
+      "seconds": 2912.16
     },
     {
       "gate": "G4-REGRESION",
@@ -61,14 +61,14 @@
       "evidence": {
         "checked": 35
       },
-      "seconds": 47.05
+      "seconds": 133.29
     },
     {
       "gate": "G5-INDEPENDENCIA",
       "status": "skipped",
       "detail": "sin declaración firmada del implementador para este código",
       "evidence": {},
-      "seconds": 0.0
+      "seconds": 0.02
     },
     {
       "gate": "G6-AUTORIZACION",
@@ -79,8 +79,8 @@
     }
   ],
   "metrics": {
-    "tests_passed": 1724,
-    "total_seconds": 1752.7,
+    "tests_passed": 1750,
+    "total_seconds": 3394.7,
     "incidents_total": 35,
     "incidents_resolved": 35,
     "recurring_patterns": [

@@ -38,4 +38,5 @@ MUTANTS = [
     M('pki-ca-path-length-ignored', 'qce/transport/pki.py', (('BasicConstraints(ca=True, path_length=path_length)', 'BasicConstraints(ca=True, path_length=0)'),), 'la raíz admite intermedias'),
     M('pki-intermediate-can-sign-cas', 'qce/transport/pki.py', (('            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)\n', '            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)\n'),), 'la intermedia solo emite hojas'),
     M('crl-pin-anidado-sin-capturar', 'qce/transport/crl.py', (('except (OSError, ValueError, RecursionError):\n            raise CrlRejected', 'except (OSError, ValueError):\n            raise CrlRejected'),), 'ancla CRL demasiado anidada'),
+    M('crl-extra-blocks-allowed', 'qce/transport/crl.py', (('if raw.count(b"-----BEGIN ") != 1:', 'if False:'),), 'CRL: nada escondido detrás de la lista'),
 ]

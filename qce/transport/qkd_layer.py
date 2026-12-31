@@ -15,6 +15,7 @@ import hashlib  # noqa: E402
 import hmac  # noqa: E402
 import os  # noqa: E402
 import threading  # noqa: E402
+import time  # noqa: E402
 from typing import Callable  # noqa: E402
 
 from cryptography.hazmat.primitives import hashes  # noqa: E402
@@ -37,6 +38,7 @@ QKD_KEY_MAX = 1024
 BIND_MIN = 12               # tls-unique de TLS 1.3 en OpenSSL mide 48 bytes; menos de 12 no es un valor de ligadura creíble
 MAX_RECORDS = 1 << 32       # límite de registros por dirección (el contador es el nonce); más allá hay que abrir otra sesión
 MAX_PLAINTEXT = tls13.MAX_FRAME - 16
+HELLO_MAX = len(VERSION) + 1 + KEY_ID_MAX + NONCE_LEN   # nada del apretón necesita más: antes se aceptaba 1 MiB de un desconocido
 HANDSHAKE_TIMEOUT = 10.0   # segundos que el servidor mantiene una clave reservada esperando al cliente
 
 
@@ -162,9 +164,9 @@ def server_layer(sock, source, server_cert_der: bytes, rng: Callable[[int], byte
     if limiter is not None:  # ANTES de reservar ninguna clave: un origen que insiste no puede retener claves (T5/T43)
         limiter.check(str(sock.getpeername()[0]))
     previous = sock.gettimeout()
-    sock.settimeout(HANDSHAKE_TIMEOUT)
+    deadline = time.monotonic() + HANDSHAKE_TIMEOUT   # plazo TOTAL: con uno por operación, un byte de vez en cuando retenía la clave sin límite
     try:
-        key_id, nc = decode_hello(tls13.recv_frame(sock))
+        key_id, nc = decode_hello(tls13.recv_frame(sock, max_size=HELLO_MAX, deadline=deadline))
         qkd_key = source.reserve(key_id)
         if qkd_key is None:
             raise AuthenticationFailure("clave QKD desconocida, reservada o ya consumida")
@@ -179,7 +181,7 @@ def server_layer(sock, source, server_cert_der: bytes, rng: Callable[[int], byte
             conf = _expand(qkd_key, th, INFO_CONF)
             ts = _mac(conf, ROLE_SERVER + th)
             tls13.send_frame(sock, ns + ts)
-            tc = tls13.recv_frame(sock)
+            tc = tls13.recv_frame(sock, max_size=TAG_LEN, deadline=deadline)
             if not hmac.compare_digest(tc, _mac(conf, ROLE_CLIENT + th + ts)):
                 raise AuthenticationFailure("el cliente no demostró conocer la clave QKD ligada a esta sesión TLS")
         except BaseException:
