@@ -21,6 +21,7 @@ import struct
 import tempfile
 import threading
 import time
+import weakref
 from pathlib import Path
 
 from ..core.errors import MalformedMessage, QCEError
@@ -168,10 +169,13 @@ def _apply_crl(ctx: ssl.SSLContext, crl_file, ca_file: str | Path, min_crl_numbe
         raise TransportMisconfigured("la lista de CRL está vacía")
     if chain and min_crl_number is not None:
         raise TransportMisconfigured("min_crl_number vale para una sola CRL: con varias use crl_pin (un suelo por emisor)")
-    from .crl import check_crl  # `cryptography` se importa aquí, ya fijado OPENSSL_CONF (require_hybrid_only se ejecutó antes)
+    from .crl import checked_crl  # `cryptography` se importa aquí, ya fijado OPENSSL_CONF (require_hybrid_only se ejecutó antes)
     for one in crls:
-        check_crl(one, ca_file, min_number=min_crl_number, pin=crl_pin)
-        ctx.load_verify_locations(str(one))
+        _, checked = checked_crl(one, ca_file, min_number=min_crl_number, pin=crl_pin)
+        with tempfile.TemporaryDirectory(prefix="qce-crl-") as d:   # solo lo comprobado: ni lo que el archivo lleve detrás ni lo que alguien ponga después
+            copy = Path(d) / "crl.pem"
+            copy.write_bytes(checked)
+            ctx.load_verify_locations(str(copy))
     ctx.verify_flags |= ssl.VERIFY_CRL_CHECK_CHAIN if chain else ssl.VERIFY_CRL_CHECK_LEAF
 
 
@@ -211,27 +215,55 @@ def client_context(ca_file: str | Path, client_cert: str | Path | None = None, c
 
 
 # ---- mensajes con longitud (sin secretos en los errores) ---------------------------------------------------------------
+# Un mensaje a medias desplaza el flujo: la siguiente lectura tomaría bytes del contenido por una longitud y entregaría como «mensaje» algo que nadie envió.
+# Aquí se recuerda qué conexión quedó así, por dirección (referencias débiles: no alarga su vida).
+_HALF_SENT: weakref.WeakSet = weakref.WeakSet()
+_HALF_READ: weakref.WeakSet = weakref.WeakSet()
+BROKEN_STREAM = "el flujo quedó a mitad de un mensaje: abra otra conexión"
+
+
 def send_frame(sock: ssl.SSLSocket, data: bytes) -> None:
+    if sock in _HALF_SENT:
+        raise MalformedMessage(BROKEN_STREAM)
     if len(data) > MAX_FRAME:
         raise MalformedMessage("mensaje demasiado grande")
-    sock.sendall(struct.pack(">I", len(data)) + data)
+    try:
+        sock.sendall(struct.pack(">I", len(data)) + data)
+    except BaseException:
+        _HALF_SENT.add(sock)   # no se sabe cuánto salió
+        raise
 
 
-def _recv_exact(sock: ssl.SSLSocket, n: int) -> bytes:
-    buf = bytearray()
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
+def _recv_exact(sock: ssl.SSLSocket, n: int, seen: bytearray, deadline: float | None = None) -> bytes:
+    """Lee `n` bytes y los va dejando en `seen`, para saber si un fallo llegó con el mensaje a medias. `deadline` (reloj monótono) es un plazo TOTAL."""
+    start = len(seen)
+    while len(seen) - start < n:
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("plazo total agotado")
+            sock.settimeout(left)
+        chunk = sock.recv(n - (len(seen) - start))
         if not chunk:
             raise MalformedMessage("conexión cerrada a mitad de un mensaje")
-        buf += chunk
-    return bytes(buf)
+        seen += chunk
+    return bytes(seen[start:])
 
 
-def recv_frame(sock: ssl.SSLSocket, max_size: int = MAX_FRAME) -> bytes:
-    (n,) = struct.unpack(">I", _recv_exact(sock, 4))
-    if n > max_size:
-        raise MalformedMessage("mensaje mayor que el máximo permitido")
-    return _recv_exact(sock, n)
+def recv_frame(sock: ssl.SSLSocket, max_size: int = MAX_FRAME, deadline: float | None = None) -> bytes:
+    """Sin `deadline` manda el plazo del socket (por operación). Un fallo antes de leer nada se puede reintentar; a medias, no."""
+    if sock in _HALF_READ:
+        raise MalformedMessage(BROKEN_STREAM)
+    seen = bytearray()
+    try:
+        (n,) = struct.unpack(">I", _recv_exact(sock, 4, seen, deadline))
+        if n > max_size:
+            raise MalformedMessage("mensaje mayor que el máximo permitido")
+        return _recv_exact(sock, n, seen, deadline)
+    except BaseException:
+        if seen:
+            _HALF_READ.add(sock)
+        raise
 
 
 def _kill(conn: socket.socket) -> None:

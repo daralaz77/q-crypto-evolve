@@ -12,9 +12,11 @@ import importlib.metadata as md
 import json
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 FIXED_DATE = (2026, 1, 1, 0, 0, 0)
+MAX_UNPACKED = 64 * 1024 * 1024   # el paquete real ocupa unos pocos MB: más que esto es una bomba de descompresión
 TOP = {  # archivo del repositorio → ruta dentro del paquete
     "review/LEEME.md": "LEEME.md",
     "review/PREGUNTAS_ABIERTAS.md": "PREGUNTAS_ABIERTAS.md",
@@ -113,10 +115,22 @@ def build(root: Path, out_dir: Path) -> tuple[Path, str]:
 
 
 def verify(zip_path: Path) -> list[str]:
-    """Problemas encontrados (lista vacía = el contenido coincide con su manifiesto). No comprueba firmas: no las hay."""
+    """Problemas encontrados (lista vacía = el contenido coincide con su manifiesto). No comprueba firmas: no las hay.
+    El archivo viene de fuera: uno dañado o malicioso es un problema que se informa, no una excepción."""
+    try:
+        return _verify(zip_path)
+    except (zipfile.BadZipFile, zlib.error, UnicodeError, EOFError, NotImplementedError, RuntimeError):
+        return ["el paquete está dañado o no se puede leer"]
+
+
+def _verify(zip_path: Path) -> list[str]:
     problems = []
     with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
+        if sum(info.file_size for info in z.infolist()) > MAX_UNPACKED:
+            return ["el paquete ocupa demasiado descomprimido"]
+        for n in sorted({n for n in names if names.count(n) > 1}):   # otro programa podría extraer la copia que aquí no se comprobó
+            problems.append(f"nombre repetido en el paquete: {n}")
         for n in names:
             if n.startswith(("/", "..")) or ".." in Path(n).parts:
                 problems.append(f"ruta peligrosa en el paquete: {n}")

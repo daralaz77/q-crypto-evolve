@@ -791,3 +791,42 @@ def test_another_damaged_box_does_not_stop_a_request_for_a_good_one(world):
     for other in spoiled:
         (roots[1] / "cajas" / other / "documento.qsel").write_bytes(b"roto")
     assert app.show_request(roots[1], ask(world, 0, "Se perdió el papel"))["box"] == "Familia"
+
+
+def rename_box(files):
+    meta = json.loads(files["caja.json"])
+    meta["nombre"], meta["archivo"] = "Fotos del verano", "abrir-esto.command"
+    files["caja.json"] = json.dumps(meta).encode()
+
+
+def swap_names(files):
+    meta = json.loads(files["caja.json"])
+    one, two = meta["personas"][1], meta["personas"][2]
+    one["nombre"], two["nombre"] = two["nombre"], one["nombre"]
+    files["caja.json"] = json.dumps(meta).encode()
+
+
+@pytest.mark.parametrize("change", [rename_box, swap_names, lambda f: f.update({app.META_SEAL: f[app.META_SEAL][:-1]})])
+def test_nobody_can_change_the_names_on_the_way_even_with_the_right_code(world, tmp_path, change):
+    """El código de la caja no cubría la ficha: se podía cambiar el nombre de la caja, el del archivo y quién es quién, y el código seguía valiendo."""
+    sent = world[4]
+    with pytest.raises(app.Friendly, match="no es de fiar"):
+        app.import_box(tmp_path / "nuevo", rezip(sent, change), code_of(world[0][0], world[3]))
+    assert not any((tmp_path / "nuevo" / "cajas").iterdir())
+
+
+def test_the_signature_of_the_names_cannot_simply_be_removed(world, tmp_path):
+    sent = world[4]
+    with pytest.raises(app.Friendly, match="falta la firma"):
+        app.import_box(tmp_path / "nuevo", rezip(sent, lambda f: f.pop(app.META_SEAL)), code_of(world[0][0], world[3]))
+    assert not any((tmp_path / "nuevo" / "cajas").iterdir())
+
+
+def test_a_box_saved_before_the_names_were_signed_still_works_where_it_already_is(world):
+    roots, words, _, box, _ = world
+    for root in roots:
+        (root / "cajas" / box / app.META_SEAL).unlink()
+    assert [b["id"] for b in app.list_boxes(roots[0])[0]] == [box]
+    request = ask(world)
+    assert data(app.open_with(roots[0], box, [permit(world, request, 1)], words[0])) == DOCUMENT
+    app.export_box(roots[0], box)

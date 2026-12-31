@@ -44,6 +44,7 @@ QKD_KEY_MIN = 32
 QKD_KEY_MAX = 1024
 MAX_FRAME = 1 << 20
 HANDSHAKE_TIMEOUT = 10.0
+BROKEN_STREAM = "el flujo quedó a mitad de un mensaje: abra otra conexión"
 
 WANT_READ, WANT_WRITE = 2, 3
 
@@ -101,24 +102,38 @@ class PskTlsConnection:
         self._l, self._c = lib
         self._sock, self._ssl, self._ctx, self._keep, self.identity = sock, ssl_p, ctx_p, keep, bytes(identity)
         self._closed = False
+        self._lock = threading.RLock()                                    # protege el SSL*: ninguna llamada a OpenSSL tras liberarlo ni dos a la vez
+        self._wlock, self._rlock = threading.Lock(), threading.Lock()     # un mensaje entero cada vez, por dirección
+        self._taken = 0                                                   # bytes leídos: dice si un fallo llegó con un mensaje a medias
+        self._half_sent = self._half_read = False
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise MalformedMessage("la conexión está cerrada")
 
     # ---- E/S dirigida por plazos ---------------------------------------------------------------------------------------
     def _io(self, op, timeout: float, what: str) -> int:
         deadline = time.monotonic() + timeout
         while True:
-            self._c.ERR_clear_error()   # la cola de errores es POR HILO: un error viejo (p. ej. de otra conexión) haría que SSL_get_error mienta
-            r = op()
-            if r > 0:
-                return r
-            e = self._l.SSL_get_error(self._ssl, r)
+            with self._lock:   # no se espera con el candado puesto: las llamadas no bloquean
+                self._check_open()
+                self._c.ERR_clear_error()   # la cola de errores es POR HILO: un error viejo (p. ej. de otra conexión) haría que SSL_get_error mienta
+                r = op()
+                if r > 0:
+                    return r
+                e = self._l.SSL_get_error(self._ssl, r)
+                detail = "" if e in (WANT_READ, WANT_WRITE) else _errors(self._c)
             if e in (WANT_READ, WANT_WRITE):
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise TimeoutError(f"plazo agotado ({what})")
                 rl, wl = ([self._sock], []) if e == WANT_READ else ([], [self._sock])
-                select.select(rl, wl, [], left)
+                try:
+                    select.select(rl, wl, [], left)
+                except (OSError, ValueError):
+                    if not self._closed:   # otro hilo la cerró mientras se esperaba: lo dice `_check_open` en la vuelta siguiente
+                        raise
                 continue
-            detail = _errors(self._c)
             if e == 6:  # SSL_ERROR_ZERO_RETURN
                 raise MalformedMessage("conexión cerrada por el par")
             raise AuthenticationFailure(f"{what} falló en TLS 1.3 ({detail or 'error ' + str(e)})")
@@ -131,6 +146,7 @@ class PskTlsConnection:
             want = min(n - len(out), len(buf))
             got = self._io(lambda: self._l.SSL_read(self._ssl, buf, want), max(deadline - time.monotonic(), 0.001), "lectura")  # noqa: B023  (la lambda se ejecuta en `_io` dentro de esta iteración)
             out += buf.raw[:got]
+            self._taken += got
         return bytes(out)
 
     def _write_all(self, data: bytes, timeout: float) -> None:
@@ -145,44 +161,76 @@ class PskTlsConnection:
     def send_frame(self, data: bytes, timeout: float = 30.0) -> None:
         if len(data) > MAX_FRAME:
             raise MalformedMessage("mensaje demasiado grande")
-        self._write_all(struct.pack(">I", len(data)) + data, timeout)
+        with self._wlock:
+            if self._half_sent:
+                raise MalformedMessage(BROKEN_STREAM)
+            try:
+                self._write_all(struct.pack(">I", len(data)) + data, timeout)
+            except BaseException:
+                self._half_sent = True   # no se sabe cuánto salió
+                raise
 
     def recv_frame(self, max_size: int = MAX_FRAME, timeout: float = 30.0) -> bytes:
-        (n,) = struct.unpack(">I", self._read_exact(4, timeout))
-        if n > max_size:
-            raise MalformedMessage("mensaje mayor que el máximo permitido")
-        return self._read_exact(n, timeout)
+        """Un plazo agotado antes de que llegue nada se puede reintentar; con el mensaje a medias, la conexión ya no sirve para leer."""
+        with self._rlock:
+            if self._half_read:
+                raise MalformedMessage(BROKEN_STREAM)
+            start = self._taken
+            try:
+                (n,) = struct.unpack(">I", self._read_exact(4, timeout))
+                if n > max_size:
+                    raise MalformedMessage("mensaje mayor que el máximo permitido")
+                return self._read_exact(n, timeout)
+            except BaseException:
+                if self._taken != start:
+                    self._half_read = True
+                raise
 
     # ---- datos atestiguados ------------------------------------------------------------------------------------------------
     @property
     def group(self) -> str:
-        return (self._l.SSL_get0_group_name(self._ssl) or b"").decode()
+        with self._lock:
+            if self._closed:
+                return ""
+            return (self._l.SSL_get0_group_name(self._ssl) or b"").decode()
 
     @property
     def version(self) -> str:
-        return (self._l.SSL_get_version(self._ssl) or b"").decode()
+        with self._lock:
+            if self._closed:
+                return ""
+            return (self._l.SSL_get_version(self._ssl) or b"").decode()
 
     @property
     def cipher(self) -> str:
-        c = self._l.SSL_get_current_cipher(self._ssl)
-        return (self._l.SSL_CIPHER_get_name(c) or b"").decode() if c else ""
+        with self._lock:
+            if self._closed:
+                return ""
+            c = self._l.SSL_get_current_cipher(self._ssl)
+            return (self._l.SSL_CIPHER_get_name(c) or b"").decode() if c else ""
 
     @property
     def psk_used(self) -> bool:
-        return self._l.SSL_session_reused(self._ssl) == 1
+        with self._lock:
+            return not self._closed and self._l.SSL_session_reused(self._ssl) == 1
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                self._l.SSL_shutdown(self._ssl)
+            except Exception:  # noqa: BLE001, S110  (el cierre no debe fallar)
+                pass
+            self._c.ERR_clear_error()   # el cierre de una conexión no debe dejar errores a la siguiente del mismo hilo
+            self._l.SSL_free(self._ssl)
+            if self._ctx:
+                self._l.SSL_CTX_free(self._ctx)
         try:
-            self._l.SSL_shutdown(self._ssl)
-        except Exception:  # noqa: BLE001, S110  (el cierre no debe fallar)
+            self._sock.shutdown(socket.SHUT_RDWR)   # despierta a un hilo que esté esperando datos
+        except OSError:
             pass
-        self._c.ERR_clear_error()   # el cierre de una conexión no debe dejar errores a la siguiente del mismo hilo
-        self._l.SSL_free(self._ssl)
-        if self._ctx:
-            self._l.SSL_CTX_free(self._ctx)
         try:
             self._sock.close()
         except OSError:
@@ -337,7 +385,11 @@ def accept(sock: socket.socket, source, timeout: float = HANDSHAKE_TIMEOUT, suit
             source.release(state["id"])
         conn.close()
         raise
-    source.commit(state["id"])
+    try:
+        source.commit(state["id"])
+    except BaseException:
+        conn.close()   # sin consumo confirmado no se entrega la conexión, y tampoco se deja abierta
+        raise
     return conn
 
 

@@ -81,6 +81,8 @@ REPLACES = "sustituye.json"  # viaja con una caja nueva: quién la volvió a gua
 REPLACE_KEYS = {"tipo", "v", "antigua", "quien", "firma"}
 CTX_REPLACE = b"QSELLO/sustituye"
 SEALS = "sellos.json"  # viaja con la caja: un sello por cada persona con la que hay frase acordada
+META_SEAL = "caja.firma"  # la ficha (nombres y nombre del archivo), firmada con la clave que hizo el sello: nadie la cambia por el camino
+CTX_META = b"QSELLO/ficha"
 CTX_CARD, CTX_BOX = b"QSELLO/tarjeta-acordada", b"QSELLO/caja-acordada"  # un sello de tarjeta nunca vale como sello de caja
 PHRASE_N = keys.SCRYPT_N  # cada intento de adivinar la frase cuesta esto
 
@@ -278,8 +280,9 @@ def _box_dir(root: Path, box: object) -> Path:
 
 
 def _load_box(path: Path) -> tuple[dict, bytes, envelope.Header]:
-    """La caja comprobada: firma del archivo entero y, además, que sea 2 de 3 con exactamente las personas que dice la lista."""
-    meta = json.loads((path / "caja.json").read_text(encoding="utf-8"))
+    """La caja comprobada: firma del archivo entero y de la ficha y, además, que sea 2 de 3 con exactamente las personas que dice la lista."""
+    raw = (path / "caja.json").read_bytes()
+    meta = json.loads(raw.decode("utf-8"))
     if not (isinstance(meta, dict) and set(meta) == {"nombre", "creada", "archivo", "personas"} and isinstance(meta["nombre"], str)
             and 1 <= len(meta["nombre"]) <= 40 and meta["nombre"].isprintable() and isinstance(meta["creada"], str)
             and (meta["archivo"] is None or isinstance(meta["archivo"], str)) and isinstance(meta["personas"], list)
@@ -293,6 +296,9 @@ def _load_box(path: Path) -> tuple[dict, bytes, envelope.Header]:
     if (hd.stub or hd.hidden or data["locks"] or len(data["groups"]) != 1 or data["groups"][0]["k"] != QUORUM or len(listed) != GUARDIANS
             or {m["id"] for m in data["groups"][0]["members"]} != listed or set(data["openers"]) != askers):
         raise ValueError("la caja no es 2 de 3 con las personas que dice")
+    note = path / META_SEAL
+    if note.is_file():  # sin firma solo valen las que YA estaban aquí, de una versión anterior (`import_box` la exige a las que llegan)
+        hybrid_verify(sender, lp(hd.digest) + raw, note.read_bytes(), CTX_META, LEVELS[LEVEL])
     return meta, sender, hd
 
 
@@ -396,7 +402,9 @@ def _new_box(root: Path, name: str, filename: str | None, people: list[dict], ph
         hd = seal_into(work / "documento.qsel", sender, [envelope.Group("guardianes", QUORUM, tuple(bytes.fromhex(p["custodia"]) for p in people))],
                        [bytes.fromhex(p["firma"]) for p in people])
         meta = {"nombre": name, "creada": time.strftime("%Y-%m-%d %H:%M"), "archivo": filename, "personas": people}
-        atomic_write(work / "caja.json", json.dumps(meta, ensure_ascii=False).encode(), 0o600)
+        raw = json.dumps(meta, ensure_ascii=False).encode()
+        atomic_write(work / "caja.json", raw, 0o600)
+        atomic_write(work / META_SEAL, sender.sign(lp(hd.digest) + raw, CTX_META), 0o600)
         if phrases:  # el mismo acuerdo sirve a la vuelta: cada persona reconoce la caja con SU frase
             seals = {who: _seal(phrase, CTX_BOX, hd.digest, who.encode()) for who, phrase in phrases.items()}
             atomic_write(work / SEALS, json.dumps(seals).encode(), 0o600)
@@ -426,7 +434,7 @@ def export_box(root: Path, box: object) -> dict:
     path, *_ = _open_box_files(root, box)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in (*BOX_FILES, REPLACES, SEALS):  # nunca mi petición en curso ni mis claves
+        for name in (*BOX_FILES, META_SEAL, REPLACES, SEALS):  # nunca mi petición en curso ni mis claves
             if name in BOX_FILES or (path / name).is_file():
                 z.writestr(name, (path / name).read_bytes())
     return _download(f"caja-{path.name[:8]}.qsello-caja", out.getvalue())
@@ -465,7 +473,7 @@ def _known_box(root: Path, path: Path, hd: envelope.Header, typed: object) -> bo
 
 
 def import_box(root: Path, blob: bytes, code: object) -> str:
-    files = base._unzip_box(blob, BOX_FILES, (REPLACES, SEALS))
+    files = base._unzip_box(blob, BOX_FILES, (META_SEAL, REPLACES, SEALS))
     (root / "cajas").mkdir(mode=0o700, parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".recibiendo-", dir=root / "cajas"))
     try:
@@ -475,6 +483,9 @@ def import_box(root: Path, blob: bytes, code: object) -> str:
             _, _, hd = _load_box(work)
         except (QCEError, ValueError, RecursionError) as exc:
             raise Friendly("La caja está dañada o no es de fiar: no se ha añadido.") from exc
+        if META_SEAL not in files:
+            raise Friendly("A esta caja le falta la firma de sus datos: se creó con una versión anterior o alguien se la quitó. "
+                           "Pide a quien la creó que la guarde de nuevo.")
         if not _known_box(root, work, hd, code):
             raise Friendly("Escribe el código de la caja que te dice quien la creó, o vuestra frase acordada. "
                            "Si no coincide, no es su caja: no se ha añadido.")

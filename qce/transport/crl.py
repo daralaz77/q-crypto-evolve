@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 
 from ..core.atomic import atomic_write
 from ..core.errors import QCEError
@@ -72,11 +73,21 @@ class CrlPin:
 def check_crl(crl_file: str | Path, ca_file: str | Path, *, min_number: int | None = None, now: dt.datetime | None = None, pin: CrlPin | None = None) -> int:
     """Verifica firma, emisor, vigencia y número de la CRL. Devuelve su `cRLNumber` (0 si no lo lleva y no se exigió un mínimo).
     Con `pin`, además rechaza un número menor que el más alto visto antes y lo recuerda si avanza (solo tras pasar todo lo demás)."""
+    return checked_crl(crl_file, ca_file, min_number=min_number, now=now, pin=pin)[0]
+
+
+def checked_crl(crl_file: str | Path, ca_file: str | Path, *, min_number: int | None = None, now: dt.datetime | None = None,
+                pin: CrlPin | None = None) -> tuple[int, bytes]:
+    """Como `check_crl`, y además devuelve la CRL comprobada, re-serializada: es lo ÚNICO que se puede cargar como material de confianza.
+    OpenSSL lee el archivo ENTERO, así que un certificado añadido detrás de la lista pasaría a ser una CA de confianza."""
     now = now or dt.datetime.now(dt.timezone.utc)
     try:
-        crl = x509.load_pem_x509_crl(Path(crl_file).read_bytes())
+        raw = Path(crl_file).read_bytes()
+        crl = x509.load_pem_x509_crl(raw)
     except (OSError, ValueError) as e:
         raise CrlRejected(f"la CRL no se puede leer: {type(e).__name__}") from None
+    if raw.count(b"-----BEGIN ") != 1:
+        raise CrlRejected("el archivo de revocaciones lleva algo más que una CRL: no se usa")
     issuers = [c for c in _load_cas(ca_file) if c.subject == crl.issuer]
     if not issuers:
         raise CrlRejected("la CRL no la emitió ninguna CA de confianza")
@@ -97,7 +108,7 @@ def check_crl(crl_file: str | Path, ca_file: str | Path, *, min_number: int | No
             raise CrlRejected(f"retroceso de la CRL: número {number} < mínimo {min_number}")
     if pin is not None:
         pin.check(crl.issuer.rfc4514_string(), number)   # lo ÚLTIMO: una lista que no pasó lo anterior no puede subir el suelo
-    return number or 0
+    return number or 0, crl.public_bytes(serialization.Encoding.PEM)
 
 
 def _signed_by(crl: x509.CertificateRevocationList, ca: x509.Certificate) -> bool:

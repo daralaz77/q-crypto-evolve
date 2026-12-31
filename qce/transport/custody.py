@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives import serialization  # noqa: E402
 from cryptography.x509.oid import NameOID  # noqa: E402
 
 from . import pki  # noqa: E402
+from ..core.atomic import atomic_write  # noqa: E402
 from ..core.errors import KeyStateError, QCEError  # noqa: E402
 from ..key_management.keystore import KeyStore, Purpose, State  # noqa: E402
 
@@ -74,7 +75,7 @@ class TlsKeyCustody:
             names = []
         if name not in names:
             raise CertificateRejected("el certificado no cubre el nombre del servidor")
-        (self._certs / f"{key_id}.pem").write_bytes(cert_pem)
+        atomic_write(self._certs / f"{key_id}.pem", cert_pem, 0o644)   # entero o el anterior: `active_id` lo da por bueno si existe
 
     def provision_with_lab_ca(self, ca_key, ca_cert: x509.Certificate, name: str, ttl_s: float, generation: int = 1, algorithm: str = "ecdsa-p256") -> str:
         """Atajo de laboratorio: genera clave, firma la CSR con la CA de laboratorio e instala el certificado."""

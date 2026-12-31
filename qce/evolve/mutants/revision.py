@@ -26,4 +26,7 @@ MUTANTS = [
     M("ratelimit-ipv6-per-address", RL, (("            return str(ip.ipv4_mapped) if ip.ipv4_mapped else str(ipaddress.ip_network((ip, 64), strict=False))\n", "            return str(ip)\n"),), "límite de tasa: un /64 de IPv6 es UN origen"),
     M("ratelimit-origin-not-normalized", RL, (("        origin = self.origin_key(origin)\n", ""),), "límite de tasa: el origen se normaliza antes de contar"),
     M('ancla-epoch-anidada-sin-capturar', 'qce/key_management/vault.py', (('except (ValueError, KeyError, TypeError, RecursionError) as exc:  # ancla ilegible', 'except (ValueError, KeyError, TypeError) as exc:  # ancla ilegible'),), 'ancla dañada = IntegrityError'),
+    M('review-duplicate-names-allowed', 'qce/evolve/review_package.py', (('for n in sorted({n for n in names if names.count(n) > 1}):', 'for n in []:'),), 'paquete: sin nombres repetidos'),
+    M('review-bomb-allowed', 'qce/evolve/review_package.py', (('> MAX_UNPACKED:', '> 10**18:'),), 'paquete: tope descomprimido'),
+    M('review-damaged-crashes', 'qce/evolve/review_package.py', (('except (zipfile.BadZipFile, zlib.error, ', 'except (zlib.error, '),), 'paquete dañado = problema informado'),
 ]

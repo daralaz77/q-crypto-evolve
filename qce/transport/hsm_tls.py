@@ -55,6 +55,8 @@ def key_is_extractable(crypto, pkey) -> bool:
 class HsmServerContext:
     """Contexto de servidor reutilizable: `accept(sock)` por conexión. Cierre con `close()`."""
 
+    _lock = threading.Lock()   # `accept` y `close` pueden llegar de hilos distintos
+
     def __init__(self, config_file: str | Path, cert_file: str | Path, key_uri: str, suite: str = P.CIPHERSUITE, group: str = P.GROUP) -> None:
         P._check_suite(suite)
         P._check_group(group)
@@ -124,10 +126,14 @@ class HsmServerContext:
         l, _ = self._lib
         P._nodelay(sock)
         sock.setblocking(False)
-        l.SSL_CTX_up_ref(self._ctx)           # cada conexión cierra SU referencia al contexto
-        ssl_p = l.SSL_new(self._ctx)
+        with self._lock:
+            ctx = self._ctx
+            if not ctx:   # sin esto, un `accept` después de `close` mataba el proceso
+                raise PolicyViolation("el contexto HSM está cerrado")
+            l.SSL_CTX_up_ref(ctx)             # cada conexión cierra SU referencia al contexto
+            ssl_p = l.SSL_new(ctx)
         l.SSL_set_fd(ssl_p, sock.fileno())
-        conn = P.PskTlsConnection(self._lib, sock, ssl_p, self._ctx, [], b"")
+        conn = P.PskTlsConnection(self._lib, sock, ssl_p, ctx, [], b"")
         try:
             conn._io(lambda: l.SSL_accept(ssl_p), timeout, "apretón")
             P._attest(conn, self._suite, self._group, require_psk=False)
@@ -138,7 +144,8 @@ class HsmServerContext:
 
     def close(self) -> None:
         l, c = self._lib
-        if self._ctx:
-            l.SSL_CTX_free(self._ctx)
-            self._ctx = None
+        with self._lock:
+            if self._ctx:
+                l.SSL_CTX_free(self._ctx)
+                self._ctx = None
         self._libctx = None   # NO se libera: el módulo PKCS#11 vive hasta el final del proceso
