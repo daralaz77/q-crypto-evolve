@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from qce.evolve import mutation  # noqa: E402
 
-def _isolated_pytest(work: Path, timeout: int) -> subprocess.CompletedProcess:
+def _isolated_pytest(work: Path, timeout: int, targets: tuple[str, ...] = ()) -> subprocess.CompletedProcess:
     """Igual que `mutation._pytest` pero con un TMPDIR propio por mutante.
 
     Hallazgo del diagnóstico en CI: `tests/test_tls_custody.py::test_server_works_and_no_private_key_ever_sits_in_a_file` compara los
@@ -31,7 +31,7 @@ def _isolated_pytest(work: Path, timeout: int) -> subprocess.CompletedProcess:
     # FUERA del árbol del mutante: dentro, la CLI rechaza guardar claves «dentro del repositorio» (control correcto que rompía 6/6 copias).
     tmp = tempfile.mkdtemp(prefix="qce-mut-tmp-")
     try:
-        return subprocess.run([sys.executable, "-B", "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider"], cwd=work,
+        return subprocess.run([sys.executable, "-B", "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *targets], cwd=work,
                               capture_output=True, text=True, timeout=timeout,
                               env={"PYTHONPATH": str(work), "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1",
                                    "HYPOTHESIS_STORAGE_DIRECTORY": str(work / ".h"), "TMPDIR": tmp})
