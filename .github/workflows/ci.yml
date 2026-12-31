@@ -37,7 +37,7 @@ jobs:
       - name: Dependencias del sistema
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3 python3-venv gnutls-bin openssl ca-certificates gcc libc6-dev
+          apt-get install -y --no-install-recommends python3 python3-venv gnutls-bin openssl ca-certificates gcc libc6-dev git
           openssl version
           gnutls-cli --version | head -1
           uname -m
