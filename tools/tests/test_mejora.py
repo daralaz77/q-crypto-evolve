@@ -93,6 +93,7 @@ def test_each_condition_is_broken_one_at_a_time_and_ids_survive_moved_lines():
 def test_hidden_controls_and_scripts_do_not_count():
     page = "<body><input><br><button>a</button><section hidden><div><input></div></section><select></select><script>x='<input>'</script></body>"
     assert judge.visible_controls(page) == 3
+    assert judge.visible_controls('<SCRIPT type="x">y="<button></button>"</SCRIPT ><Script>"<select>"</Script><button>b</button>') == 1
 
 
 def test_a_parked_item_is_skipped_but_stays_on_the_list():

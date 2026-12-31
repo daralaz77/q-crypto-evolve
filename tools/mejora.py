@@ -96,7 +96,7 @@ class _Controls(HTMLParser):
 
 def visible_controls(page: str) -> int:
     parser = _Controls()
-    parser.feed(re.sub(r"<script.*?</script>", "", page, flags=re.S))
+    parser.feed(page)  # lo que va dentro de <script> no se lee como etiquetas (HTMLParser lo trata como texto, escrito como se escriba)
     return parser.visible
 
 
